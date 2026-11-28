@@ -6,7 +6,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, closeOverlay, props, spaces, panes, terminals, exec } from "herdr";
+import { run, closeOverlay, props, spaces, panes, terminals, exec, home } from "herdr";
 
 async function git(cwd, args, on) {
   const r = await exec("git", args, { cwd, on, timeout: 120_000 });
@@ -112,15 +112,15 @@ export class Clean {
     });
   }
 
+  // The look of the stock `worktree` dialog: title, text, and a key hint instead of buttons.
   render(t) {
     const r = this.repo, d = this.done;
     const name = r ? r.main.split("/").at(-1) : "";
-    const button = (id, label, color, act) =>
-      div().id(id).px(10).py(4).rounded(6).border(1).border_color(color).text_size(12).text_color(color)
-        .cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => act(cx)).child(label);
-    const line = (text, color) => div().truncate().text_size(11.5).text_color(color).child(text);
-    const items = d ? [...d.removed.map((p) => line(`removed  ${p}`, t.dim)), ...d.skipped.map((s) => line(`skipped  ${s.path}: ${s.why}`, t.blocked))]
-      : (r?.list ?? []).map((w) => line(`${w.branch ?? "detached"}  ${w.path}`, t.dim));
+    const userHome = this.on ? null : home();
+    const tilde = (p) => userHome && p.startsWith(userHome) ? `~${p.slice(userHome.length)}` : p;
+    const line = (text, color) => div().flex_none().truncate().text_size(11.5).text_color(color).child(text);
+    const items = d ? [...d.removed.map((p) => line(`removed  ${tilde(p)}`, t.dim)), ...d.skipped.map((s) => line(`skipped  ${tilde(s.path)}: ${s.why}`, t.blocked))]
+      : (r?.list ?? []).map((w) => line(`${w.branch ?? "detached"}  ${tilde(w.path)}`, t.dim));
     return v_flex()
       .id("clean-worktrees")
       .track_focus(this.handle)
@@ -131,19 +131,16 @@ export class Clean {
         cx.stop_propagation();
       })
       .size_full().p(16).gap(10).bg(t.popover).text_size(13)
-      .child(div().font_semibold().text_color(t.foreground).child(`Remove all worktrees${name ? ` of ${name}` : ""}`))
+      .child(div().font_semibold().text_color(t.foreground).child(`Remove all worktrees${name ? ` of ${name}` : ""}?`))
       .child(div().text_color(t.muted).child(
         r === undefined ? "…"
           : r === null ? this.error || "This folder is not in a git repository."
             : d ? `Removed ${d.removed.length}, skipped ${d.skipped.length}.`
               : r.list.length === 0 ? "No worktrees besides the main checkout."
-                : "Removes every linked worktree and closes its space. Branches stay. Worktrees with uncommitted or untracked changes are skipped."))
+                : "Closes their spaces and deletes the folders. The branches stay. Worktrees with uncommitted or untracked changes are skipped."))
       .child(v_flex().id("clean-list").flex_1().min_h(0).gap(2).overflow_y_scroll().children(items))
       .child(h_flex().justify_end().gap(6).text_size(11).text_color(t.dim)
-        .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)).child("removing…"))
-        .when(!this.busy && (d || !r?.list.length), (el) => el.child(button("clean-close", "Close  esc", t.foreground, () => this.close())))
-        .when(!this.busy && !d && Boolean(r?.list.length), (el) => el
-          .child(button("clean-cancel", "Cancel  esc", t.foreground, () => this.close()))
-          .child(button("clean-go", `Remove ${r.list.length}  ↵`, t.blocked, (cx) => this.go(cx)))));
+        .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
+        .child(this.busy ? "working…" : d || !r?.list.length ? "esc close" : "↵ remove · esc cancel"));
   }
 }

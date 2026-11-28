@@ -119,7 +119,7 @@ export default class Menu extends View {
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree-clean") {
       const s = spaces().find((x) => x.id === it[2].space);
-      openOverlay({ mod: "menu-copy", kind: "dialog", width: 520, height: 400, props: { clean: { folder: s && place(s), machine: s?.machine ?? null } } });
+      openOverlay({ mod: "menu-copy", kind: "dialog", width: 440, height: 320, props: { clean: { folder: s && place(s), machine: s?.machine ?? null } } });
     } else if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else run(it[1], it[2]);
   }
