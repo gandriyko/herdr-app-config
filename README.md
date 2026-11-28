@@ -32,6 +32,13 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), the `changes-copy` mod a
 
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 
+## Themes
+
+`themes/*.json`, picked in Herdr's theme menu (or `herdr-app do app.theme --name <name>`). Text colours keep at least
+4.5:1 contrast with the theme's backgrounds (WCAG AA), so some differ from the palette they are named after; the
+terminal colours too. `github-light` and `github-dark` use GitHub's own values (not adjusted), and add `md_*` colours
+so that rendered Markdown (`lib/markdown.js`) matches GitHub's.
+
 ## Shared helpers
 
 Herdr loads a mod's modules only from its own folder, so a helper used by several mods is kept once

@@ -4,7 +4,19 @@
   "selection": "#e5e5e6",
   "cursor": "#526fff",
   "ansi": [
-    "#383a42", "#e45649", "#50a14f", "#c18401", "#4078f2", "#a626a4", "#0184bc", "#a0a1a7",
-    "#4f525e", "#ca1243", "#3e953a", "#986801", "#2f5af3", "#8d1f8b", "#0f7aa1", "#fafafa"
-  ]
+    "#383a42", "#d12e1f", "#3d7b3d", "#936501", "#1f60f0", "#a626a4", "#0172a3", "#a0a1a7",
+    "#4f525e", "#ca1243", "#337b30", "#936501", "#2f5af3", "#8d1f8b", "#0f769c", "#fafafa"
+  ],
+  "colors": {
+    "foreground": "#383a42",
+    "muted": "#5e5f65",
+    "dim": "#66676c",
+    "accent": "#155aef",
+    "working": "#936501",
+    "blocked": "#d12e1f",
+    "done": "#1f60f0",
+    "solid": "#383a42",
+    "solid_foreground": "#fafafa",
+    "accent_foreground": "#fafafa"
+  }
 }

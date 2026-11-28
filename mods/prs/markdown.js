@@ -24,7 +24,7 @@ import { highlight, languageFor } from "./highlight.js";
 // The editor's colours, all from the theme. Keys it isn't given fall back to its built-in dark palette, whatever the theme,
 // so every key is set.
 export const editorSyntax = (t) => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1,
-  constant: t.ansi6, operator: t.ansi6, boolean: t.ansi3, "string.escape": t.ansi6, variable: t.foreground, punctuation: t.foreground,
+  constant: t.ansi6, operator: t.md_keyword ?? t.ansi6, boolean: t.ansi3, "string.escape": t.ansi6, variable: t.foreground, punctuation: t.foreground,
   // Markdown keys, in the own view's colours (mdLine in lib/highlight.js)
   heading: t.ansi4, code: t.ansi2, strong: t.ansi5, emphasis: t.ansi5, link: t.ansi4, quote: t.dim, list: t.ansi6 });
 // The own view matches the editor (read off screenshots of both views): operators and the words and/or/not/new in its
@@ -60,6 +60,11 @@ export function editorColors(pieces, t, path) {
   }
   return out;
 }
+
+// A theme may name GitHub's own colours for rendered Markdown (md_code, md_note…md_caution, md_comment, md_keyword,
+// md_string, md_constant, md_function, md_tag: themes/github-*.json); without them the theme's palette draws it.
+const codePalette = (t, lang) => !t.md_keyword ? t : { ...t, ansi1: t.md_constant, ansi2: t.md_string, ansi3: t.md_constant,
+  ansi4: /^(html|xml|svg|vue|svelte|jinja|twig)$/.test(lang) ? t.md_tag : t.md_function, ansi5: t.md_keyword, ansi6: t.md_constant, dim: t.md_comment };
 
 // a toward b by w (0..1), both "#rrggbb"; a when either isn't.
 export function mixHex(a, b, w) {
@@ -471,7 +476,7 @@ export class Markdown {
   // A table as GitHub draws it: as wide as its content, bordered, header bold and centred, every second row shaded.
   // Every row gets the same column widths and shrink rule, so the columns stay aligned; narrow ones don't shrink.
   mdTable(b, key, id, t, cx) {
-    const { align, rows, widths } = b.table, stripe = mixHex(t.foreground, t.background, 0.05);
+    const { align, rows, widths } = b.table, stripe = t.md_code ?? mixHex(t.foreground, t.background, 0.05);
     const cell = (c, r, i) => {
       const side = align[i] ?? (r ? "left" : "center"), words = c.rest.trim();
       return div().w(Math.round(widths[i] * this.size / 15)).min_w_0().px(13).py(6).border_r(1).border_b(1).border_color(t.border)
@@ -490,7 +495,7 @@ export class Markdown {
   }
   // A GitHub alert: a coloured bar and title with an icon over the quoted text.
   mdAlert(b, t, children) {
-    const color = { note: t.ansi4, tip: t.ansi2, important: t.ansi5, warning: t.ansi3, caution: t.ansi1 }[b.alert];
+    const color = t[`md_${b.alert}`] ?? { note: t.ansi4, tip: t.ansi2, important: t.ansi5, warning: t.ansi3, caution: t.ansi1 }[b.alert];
     return div().mb(16).pl(16).pt(8).border_l(4).border_color(color)
       .child(h_flex().items_center().gap(8).mb(8).text_color(color).font_semibold()
         .child(svg(`mods/${this.host.mod}/md-alert-${b.alert}.svg`).size(16))
@@ -520,12 +525,12 @@ export class Markdown {
   }
   // A fenced code block like GitHub's: a shaded box, the theme's syntax colours (as in View), a copy button.
   mdCode(b, key, t, cx) {
-    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`;
+    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`, p = codePalette(t, b.lang);
     const rows = b.code.split("\n").map(line => h_flex().whitespace_nowrap().min_h(this.size * 0.85 * 1.45)
-      .children((lang ? editorColors(highlight(line, lang, { ...t, ansi3: t.ansi1, ansi6: t.ansi3 }), t, path) : [{ text: line }])
+      .children((lang ? editorColors(highlight(line, lang, { ...p, ansi3: p.ansi1, ansi6: p.ansi3 }), p, path) : [{ text: line }])
         .map(sp => div().when(Boolean(sp.color), e => e.text_color(sp.color)).child(sp.text || " "))));
     const copied = this.copied === key;
-    return div().relative().mb(16).ml(b.indent ? 24 : 0).rounded(6).bg(mixHex(t.foreground, t.background, 0.05))
+    return div().relative().mb(16).ml(b.indent ? 24 : 0).rounded(6).bg(t.md_code ?? mixHex(t.foreground, t.background, 0.05))
       .child(div().id(`${this.host.mod}-md-code-${key}`).overflow_x_scrollbar().p(16)
         .font_family(settings().font_family ?? "JetBrains Mono").text_size(this.size * 0.85).children(rows))
       .child(div().id(`${this.host.mod}-md-copy-${key}`).absolute().top(8).right(8).size(26).flex().items_center().justify_center().rounded(6)
