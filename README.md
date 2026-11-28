@@ -41,7 +41,8 @@ in `lib/` and copied into each mod that has a file of the same name. Edit `lib/<
 | Helper | Copied into |
 | --- | --- |
 | `ai.js` | `wb-ai`, `changes-copy`, `prs` |
-| `highlight.js` | `wb-diff`, `files-copy` |
+| `highlight.js` | `wb-diff`, `files-copy`, `prs` |
+| `markdown.js`, `md-*.svg` | `files-copy`, `prs` |
 | `asking.js` | `agents-copy`, `agents-board` |
 | `prs.js` | `agents-copy`, `agents-board` |
 | `pr-badges.js` | `prs`, `jira` |

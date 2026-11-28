@@ -100,6 +100,8 @@ Editing helpers: ⌘L or Ctrl+G opens a go-to-line field under the header (Enter
 
 Rendered Markdown opens behind a "Loading…" cover until its pictures are fetched and the text has settled
 (150 ms after the last picture, at most 3 s), then shows in one redraw instead of popping in piece by piece.
+Pictures are fetched when the file's text arrives or changes (open, reload from disk, save, Preview, Split), not
+from `render()`.
 
 
 Images: the app draws pictures only from its own folder, so each one is copied into `data/files-copy/images`
@@ -155,8 +157,8 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - find.js: the find box's query as a RegExp and its hits (case, word, regex; capped at 1000). Copy of `lib/find.js`; edit it there and run `scripts/sync-lib`.
 - chevron-down.svg, chevron-right.svg, file.svg, folder.svg: tree icons; spinner.svg: while finding; close.svg: clears the filter; options.svg: the filter options button.
 - Header icons: search.svg, undo.svg (revert), clock.svg (auto-save), columns.svg (split), save.svg, eye.svg / file-text.svg /
-  square-pen.svg (Preview / View / Edit), panel-right.svg / expand.svg (to pane / to tab), copy.svg (a code block's copy button in Preview).
-- alert-note/tip/important/warning/caution.svg: the icons of GitHub alerts in Preview.
+  square-pen.svg (Preview / View / Edit), panel-right.svg / expand.svg (to pane / to tab).
+- markdown.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data

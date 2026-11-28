@@ -4,7 +4,7 @@ summary: Panel listing my (or all) open GitHub PRs for the focused repo, with de
 source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/prs
 install: copy the folder mods/prs into ~/.config/herdr-app/mods/prs
 place: none
-needs: [gh, git, an agent from knownAgents() (default claude), claude CLI (optional), codex CLI (optional), local OpenAI-compatible server (optional), open (macOS)]
+needs: [gh, git, an agent from knownAgents() (default claude), sh and curl (pictures in Markdown), claude CLI (optional), codex CLI (optional), local OpenAI-compatible server (optional), open (macOS)]
 shared_keys: [prs.changed, prs.refreshed ({ts}: a Refresh replaced gh's cached PR list), wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.<key> (migration copy)]
 reads_keys: [jira.refreshed (optional: the jira mod's Refresh; a plain poll then shows gh's fresh cache), wb.ai.models, wb.ai.use, wb.ai.project, wb.commit.gen (legacy migration), unprefixed legacy ai.* keys (migration)]
 commands: [mod.open jira (Start session dialog, optional), space.new, space.select, mod.open prs (dialog for PR detail and create), mod.open wb-ai (model settings: dialog and window)]
@@ -15,14 +15,21 @@ Lists open PRs authored by me plus those where my review is requested, or with t
 A row's session button (and "Start session…" in the PR popup) opens the jira mod's Start session dialog (worktree or here, new or resumed session; see jira's MOD.md) with the PR's task key (`[A-Z][A-Z0-9]+-\d+` in the title, else the head branch; `#<number>` when none), the title without that key, the PR's folder and branch. Without the jira mod (`~/.config/herdr-app/mods/jira/main.js` missing), or for a fork PR, the button instead creates a git worktree on the PR branch next to the main checkout (`<repo>-<branch>`; a fork PR gets branch `pr-<n>-<branch>` fetched from `pull/<n>/head`) and opens a new space there with an agent (claude if installed, else the first installed) whose prompt is the PR with its full description, asking it to prepare the worktree and address the review comments. If the branch already has a worktree, its space is selected (or a new one opened there). The button spins while it starts; errors come as a notification.
 A create-PR dialog (the header's + button) pushes the branch and runs gh pr create, with an AI-written title and description.
 
+Descriptions, comments, review threads, the Copilot card and the create dialog's preview render Markdown as
+GitHub does (markdown.js: tables, alerts, `<details>`, code, pictures); a repo-relative link opens the file on
+GitHub. Pictures that need a GitHub login (private attachments) show as their alt text.
+
 ## Files
 - main.js: panel view, gh calls, PR detail and create dialogs.
 - pr-badges.js: CI, approval and Copilot badges, the cached open-PRs GraphQL call (`openPrs`) and the overview parser, shared with jira (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
 - ai.js: AI model settings and runner shared across mods (copy of `lib/ai.js`; edit it there and run `scripts/sync-lib`): claude/codex CLIs or a local server.
+- markdown.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
+- highlight.js: syntax colours of code blocks (copy of `lib/highlight.js`).
 - approved.svg, changes.svg, conflict.svg, copy.svg, draft.svg, plus.svg, pr.svg, refresh.svg, review.svg, session.svg, spinner.svg: status and button icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
+- `data/prs/images/`: copies of pictures shown in Markdown (newest 300 kept); safe to delete.
 localStorage `prs.auto`: auto-refresh on/off (off until switched on by a right-click on the Refresh button, whose icon is in the accent colour while on); `prs.all`: the Mine/All switch. Shared `wb.ai.*` keys hold the AI model list, per-use model and per-project templates (owned by the wb-ai mod; migrated from older `wb.*` keys). No keychain.
 
 ## Notes

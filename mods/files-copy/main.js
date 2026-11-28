@@ -2,9 +2,10 @@
 // with props), one tab per space reused through shared("files-copy.open"), like changes-copy and wb-diff.
 // In the tab, Python files: ⌘-click (or F12) a name to jump to its definition (jedi via uvx).
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, TextView, ScrollHandle, Editor, EditorState, Input, InputState } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, run, shared, setShared, props, openOverlay, closeOverlay, appHome } from "herdr";
+import { v_flex, h_flex, ScrollHandle, Editor, EditorState, Input, InputState } from "gpui-base";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, run, shared, setShared, props, openOverlay, closeOverlay } from "herdr";
 import { highlight, languageFor } from "./highlight.js";
+import { Markdown, mdVisible, editorColors, editorSyntax, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { REQUEST, PLACE, openFile } from "./open.js";
 import { SearchView } from "./search.js";
@@ -42,315 +43,13 @@ const wordAt = (text, offset) => {
 };
 // A request's 1-based line:col (from a terminal link) as open()'s 0-based position, or null.
 const lineAt = req => (req?.line ? { line: req.line - 1, col: Math.max(0, (req.col ?? 1) - 1) } : null);
+// Image files are shown as pictures (drawn from copies, see markdown.js).
+const RASTER = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
 const EXCLUDE = "files-copy.exclude"; // [glob]: names hidden in the tree and the filter
 // Dot names hidden unless "Show hidden files" is on; .gitignore is always shown.
 const dotHidden = name => name.startsWith(".") && name !== ".gitignore";
 
-// Images. The app draws pictures only from its own folder, so each one is copied (a local file, named by
-// path and mtime) or downloaded (a web URL, kept by URL) into IMG_DIR and drawn from there; the newest 300 stay.
-const RASTER = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
-const IMG_DIR = "data/files-copy/images";
-// argv: source (path or http(s) URL), cache folder, base name, extension. Prints the cached file's name.
-const IMG_SCRIPT = `src=$1; dir=$2; base=$3; ext=$4
-mkdir -p "$dir" || exit 1
-case $src in
-http://*|https://*)
-  for f in "$dir/$base".*; do case $f in *.part) continue;; esac; [ -s "$f" ] && { touch "$f"; echo "\${f##*/}"; exit 0; }; done
-  tmp="$dir/$base.part"
-  ct=$(curl -fsSL -m 20 --max-filesize 20000000 -o "$tmp" -w '%{content_type}' "$src") || { rm -f "$tmp"; exit 1; }
-  case $ct in *svg*) ext=svg;; *png*) ext=png;; *jpeg*) ext=jpg;; *gif*) ext=gif;; *webp*) ext=webp;; esac
-  name="$base.$ext"; mv "$tmp" "$dir/$name" || exit 1;;
-*)
-  [ -f "$src" ] || exit 1
-  m=$(stat -f %m "$src" 2>/dev/null || stat -c %Y "$src") || exit 1
-  name="$base-$m.$ext"
-  if [ -s "$dir/$name" ]; then touch "$dir/$name"; else cp "$src" "$dir/$name.part" && mv "$dir/$name.part" "$dir/$name" || exit 1; fi;;
-esac
-ls -t "$dir" | tail -n +301 | while IFS= read -r f; do rm -f "$dir/$f"; done
-echo "$name"`;
-const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16) + s.length.toString(16); };
-const extOf = (src) => (src.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i)?.[1] ?? "img").toLowerCase();
-const MD_IMG = /\[?!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)(?:\]\(\s*<?([^)\s>]*)[^)]*\))?/g; // ![alt](src "title"), maybe inside [..](href)
-// GitHub shows front matter as a table: keys across, values below.
-function frontMatter(yaml) {
-  const rows = [];
-  for (const line of yaml.split("\n")) {
-    const kv = line.match(/^([\w.-]+):\s*(.*)$/);
-    if (kv) rows.push([kv[1], kv[2]]);
-    else if (rows.length && line.trim()) rows[rows.length - 1][1] += ` ${line.trim()}`;
-  }
-  const row = (cells) => `| ${cells.map(c => c.replace(/\|/g, "\\|") || " ").join(" | ")} |`;
-  return rows.length ? [row(rows.map(r => r[0])), row(rows.map(() => "---")), row(rows.map(r => r[1]))].join("\n") : "";
-}
-const TABLE_CELLS = 1000; // ponytail: a cell is a TextView; bigger tables stay one TextView (full width, no stripes)
-// Takes the pictures out of a piece of Markdown: { imgs, rest }.
-function pictures(md) {
-  const imgs = [];
-  const rest = md.replace(MD_IMG, (m, alt, src, href) => { imgs.push({ src, alt, href: m.startsWith("[") ? href : undefined }); return ""; })
-    .replace(/<img\b[^>]*>/gi, (tag) => {
-      const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
-      const attr = (name) => tag.match(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i"))?.[1];
-      if (src) imgs.push({ src, alt: attr("alt") ?? "", width: Number(tag.match(/\bwidth\s*=\s*["']?(\d+)/i)?.[1]) || null, href: attr("data-href"), dark: attr("data-dark") });
-      return "";
-    });
-  return { imgs, rest };
-}
-// Multi-line HTML around a picture, folded into one <img> outside code fences: <picture> keeps both themes'
-// sources (data-dark), <a href><img></a> keeps its target (data-href).
-function htmlPictures(text) {
-  const attr = (tag, name) => tag?.match(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, "i"))?.[1];
-  return text.split(/(^ *(?:```|~~~)[\s\S]*?^ *(?:```|~~~)[ \t]*$)/m).map((part, i) => i % 2 ? part : part
-    .replace(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi, (all, inner) => {
-      const img = inner.match(/<img\b[^>]*>/i)?.[0], sources = inner.match(/<source\b[^>]*>/gi) ?? [];
-      const of = (theme) => attr(sources.find(s => new RegExp(`prefers-color-scheme:\\s*${theme}`, "i").test(s)), "srcset")?.trim().split(/[\s,]+/)[0];
-      const src = of("light") ?? attr(img, "src"), dark = of("dark"), width = attr(img, "width");
-      return src ? `<img src="${src}" alt="${attr(img, "alt") ?? ""}"${width ? ` width="${width}"` : ""}${dark ? ` data-dark="${dark}"` : ""}>` : all;
-    })
-    .replace(/<a\b[^>]*\shref\s*=\s*["']([^"']+)["'][^>]*>\s*<img\b([^>]*?)\/?>\s*<\/a>/gi, (_m, href, rest) => `<img${rest} data-href="${href}">`)).join("");
-}
-// GitHub's anchor for a heading.
-const slug = (words) => words.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, "").replace(/ /g, "-");
-const isDark = (hex) => { const n = parseInt(String(hex).slice(1, 7), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 128; };
-const tableCells = (row) => row.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
-const TABLE_RULE = /^ {0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-// A GFM table (header, rule, rows) as { table: { align, rows, widths }, md }. TextView can't size a table to its
-// content, so we draw it; a column's width is estimated from its longest cell (there is no text measuring).
-function tableBlock(lines) {
-  const md = lines.join("\n");
-  if ((lines.length - 1) * tableCells(lines[0]).length > TABLE_CELLS) return { md };
-  const align = tableCells(lines[1]).map(c => c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : null);
-  const rows = [lines[0], ...lines.slice(2)].map(line => { const cells = tableCells(line); return align.map((_a, i) => pictures(cells[i] ?? "")); });
-  const widths = align.map((_a, i) => Math.min(600, Math.max(...rows.map(r => {
-    const { imgs, rest } = r[i], words = mdVisible(rest).trim().length * 8.4 + (rest.split("`").length >> 1) * 8;
-    return Math.ceil(words + imgs.reduce((w, im) => w + (im.width ?? 100) + 8, 0)) + 28;
-  }))));
-  return { table: { align, rows, widths }, md };
-}
-// What TextView handles badly, rewritten outside code fences: reference links become inline ones (so the text can
-// be cut into blocks), <kbd>x</kbd> becomes inline code.
-function mdPrepare(text) {
-  const defs = new Map(), notes = new Map(), used = [], lines = [];
-  let fence = null, note = null; // note: the footnote whose indented lines follow
-  for (const line of text.split("\n")) {
-    const f = line.match(/^\s*(`{3,}|~{3,})/), code = Boolean(fence || f);
-    if (f) { if (!fence) fence = f[1]; else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null; }
-    if (note && !code && /^( {2,}|\t)\S/.test(line)) { notes.set(note, `${notes.get(note)} ${line.trim()}`); continue; }
-    const n = !code && line.match(/^\[\^([^\]]+)\]:\s*(.*)$/);
-    note = n ? n[1] : null;
-    if (n) { notes.set(n[1], n[2]); continue; }
-    const d = !code && line.match(/^ {0,3}\[([^\]^][^\]]*)\]:\s*<?([^\s>]+)>?(?:\s+["'(].*["')])?\s*$/);
-    if (d) defs.set(d[1].toLowerCase(), d[2]); else lines.push({ line, code });
-  }
-  const link = (m, bang, label, id) => { const url = defs.get((id || label).toLowerCase()); return url ? `${bang}[${label}](${url})` : m; };
-  // A reference becomes a superscript number, in the order of first use; unused notes are dropped, as on GitHub.
-  const ref = (m, id) => {
-    if (!notes.has(id)) return m;
-    if (!used.includes(id)) used.push(id);
-    return String(used.indexOf(id) + 1).replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
-  };
-  const body = lines.map(({ line, code }) => {
-    if (code) return line;
-    // Odd parts are inline code spans: left as written.
-    return line.split(/(`[^`]*`)/).map((part, i) => {
-      if (i % 2) return part;
-      part = part.replace(/\[\^([^\]]+)\]/g, ref);
-      if (defs.size) part = part.replace(/(!)\[([^\[\]]*)\](?:\[([^\[\]]*)\])?(?!\()/g, link)
-        .replace(/()(?<!!)\[((?:!\[[^\]]*\]\([^)]*\)|[^\[\]])+)\](?:\[([^\[\]]*)\])?(?![([])/g, link);
-      return /^\s*</.test(line) ? part : part.replace(/<kbd>([^<`]+)<\/kbd>/gi, "`$1`");
-    }).join("");
-  }).join("\n");
-  // The notes go to the end under a rule, as a numbered list.
-  return used.length ? `${body}\n\n---\n\n${used.map((id, i) => `${i + 1}. ${notes.get(id)}`).join("\n")}` : body;
-}
-// MD_IMG or an <img> tag as one capture group, so split() keeps each picture between the runs of text.
-const PICTURE = /(\[?!\[[^\]]*\]\(\s*<?[^)\s>]+>?(?:\s+["'][^"']*["'])?\s*\)(?:\]\([^)]*\))?|<img\b[^>]*>)/i;
-// Markdown cut into blocks for TextView (which draws no images): runs of plain lines, and each line holding images
-// (![alt](src), linked ones, <img src=… width=…>) as { imgs, md: the rest of the line when it has words }. Adjacent
-// picture-only lines share one block (one paragraph, as on GitHub); blocks inside <div|p align="center"> or <center> get
-// center: true. Fenced code stays text.
-function mdBlocks(text) {
-  const out = []; let buf = [], fence = null, blank = false, html = 0;
-  let center = null; // the open centred element: { tag, depth }
-  const push = (b) => out.push(center ? { ...b, center: true } : b);
-  const flush = () => { if (buf.some(l => l.trim())) push({ md: buf.join("\n") }); buf = []; };
-  // Plain runs are cut at a blank line followed by a paragraph or heading, so a search hit has a block to scroll to.
-  // Not inside a fence or an open HTML block, and not before a list item/indent/quote/table row (it would restart
-  // numbering or end the list).
-  text = text.replace(/\r\n/g, "\n");
-  const fm = text.match(/^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/), table = fm && frontMatter(fm[1]);
-  if (table) { out.push(tableBlock(table.split("\n"))); text = text.slice(fm[0].length); }
-  text = mdPrepare(htmlPictures(text));
-  let apart = false; // a centred element just opened or closed: its pictures don't join the row before
-  let code = null; // a fenced code block being collected: { mark, indent, lang, lines, raw }
-  const endCode = () => { push({ code: code.lines.join("\n"), lang: code.lang, indent: code.indent, md: code.raw.join("\n") }); code = null; };
-  let alert = null, det = null; // a GitHub alert (> [!NOTE]) or a <details> being collected
-  const endAlert = () => { const body = alert.lines.join("\n"); push({ alert: alert.type, md: body, blocks: mdBlocks(body) }); alert = null; };
-  const endDetails = () => {
-    let body = det.lines.join("\n").replace(/^ {0,3}<details\b[^>]*>/i, "");
-    if (det.depth <= 0) body = body.replace(/<\/details>(?![\s\S]*<\/details>)/i, "");
-    let summary = "Details";
-    body = body.replace(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i, (_m, s) => { summary = s.replace(/<[^>]+>/g, "").trim() || summary; return ""; });
-    push({ details: summary, open: det.open, md: `${summary}\n${body}`, blocks: mdBlocks(body.trim()) });
-    det = null;
-  };
-  let rows = null; // the lines of a table being collected
-  const endTable = () => { push(tableBlock(rows)); rows = null; };
-  const collect = (line) => {
-    const f = line.match(/^\s*(`{3,}|~{3,})/);
-    if (f) { if (!det.fence) det.fence = f[1][0]; else if (f[1][0] === det.fence) det.fence = null; }
-    det.lines.push(line);
-    if (det.fence || f) return;
-    const bare = line.replace(/`[^`]*`/g, "");
-    det.depth += (bare.match(/<details\b/gi)?.length ?? 0) - (bare.match(/<\/details>/gi)?.length ?? 0);
-    if (det.depth <= 0) endDetails();
-  };
-  const add = (line) => {
-    if (det) return collect(line);
-    if (rows) {
-      if (line.includes("|") && !/^ {0,3}(>|#{1,6}\s|`{3}|~{3})/.test(line)) { rows.push(line); blank = false; return; }
-      endTable();
-    }
-    if (alert) {
-      if (/^ {0,3}>/.test(line)) { alert.lines.push(line.replace(/^ {0,3}> ?/, "")); return; }
-      endAlert();
-    }
-    if (!code && !fence && html === 0) {
-      const a = line.match(/^ {0,3}>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i);
-      if (a && !/^ {0,3}>/.test(buf[buf.length - 1] ?? "")) { flush(); alert = { type: a[1].toLowerCase(), lines: [] }; blank = false; return; }
-      const d = line.match(/^ {0,3}<details\b([^>]*)>/i);
-      if (d) { flush(); det = { lines: [], depth: 0, open: /\bopen\b/i.test(d[1]), fence: null }; blank = false; return collect(line); }
-    }
-    // When the text may be cut, headings and fenced code become blocks of their own, drawn like GitHub (see mdView).
-    // ponytail: a fence inside a list item cuts the list there; the item after it keeps its number (CommonMark start).
-    if (code) {
-      code.raw.push(line);
-      const c = line.match(/^ *(`{3,}|~{3,})\s*$/);
-      if (c && c[1][0] === code.mark[0] && c[1].length >= code.mark.length) endCode();
-      else code.lines.push(line.replace(new RegExp(`^ {0,${code.indent}}`), ""));
-      return;
-    }
-    if (html === 0) {
-      const head = buf[buf.length - 1];
-      if (!fence && line.includes("|") && TABLE_RULE.test(line) && head?.includes("|") && !/^ {4}|^\s*([-*+>]|\d+[.)])\s/.test(head)
-        && tableCells(head).length === tableCells(line).length) { buf.pop(); flush(); rows = [head, line]; blank = false; return; }
-      // A one-line setext heading is drawn like an ATX one.
-      const u = line.match(/^ {0,3}(=+|-+)[ \t]*$/), top = buf[buf.length - 1];
-      if (u && top?.trim() && !/^\s*([-*+>|<]|\d+[.)]|#)|^ {4}/.test(top) && !buf[buf.length - 2]?.trim()) {
-        buf.pop(); flush(); const h = u[1][0] === "=" ? 1 : 2; push({ h, md: `${"#".repeat(h)} ${top.trim()}` }); blank = false; return;
-      }
-      // A rule is drawn by us: TextView shows nothing for a block that is only "---".
-      if (/^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(line) && (!buf.length || blank || !line.includes("-"))) { flush(); push({ hr: true, md: "" }); blank = false; return; }
-      const f = line.match(/^( *)(`{3,}|~{3,})\s*([\w+#.-]*)/);
-      if (f && !(f[2][0] === "`" && line.slice(f[0].length).includes("`"))) {
-        flush(); blank = false;
-        code = { mark: f[2], indent: f[1].length, lang: f[3].toLowerCase(), lines: [], raw: [line] };
-        return;
-      }
-      const h = line.match(/^(#{1,6})\s/);
-      if (h) { flush(); push({ h: h[1].length, md: line }); blank = false; return; }
-    }
-    const was = fence, gap = blank; // gap: a blank line above
-    if (!was && html === 0) {
-      if (blank && line.trim() && !/^\s|^([-*+]|\d+[.)])\s|^>|^\|/.test(line)) flush();
-      else if (/^#{1,6}\s/.test(line)) flush();
-    }
-    blank = !line.trim();
-    // A centring wrapper doesn't count: headings and code inside it stay blocks of their own.
-    if (!was) html = Math.max(0, html + (line.replace(/<(div|p)\b[^>]*\balign\s*=\s*["']?center\b[^>]*>/gi, "").match(/<(details|div|p|table|center|blockquote|ul|ol)\b(?:[^>]*[^/>])?>/gi)?.length ?? 0) - (line.match(/<\/(details|div|p|table|center|blockquote|ul|ol)>/gi)?.length ?? 0));
-    const f = line.match(/^\s*(`{3,}|~{3,})/);
-    if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; }
-    if (f || fence || !/!\[[^\]]*\]\(|<img\b/i.test(line.replace(/`[^`]*`/g, ""))) { buf.push(line); return; }
-    const found = pictures(line), imgs = found.imgs, rest = found.rest.replace(/<[^>]+>/g, "");
-    if (!imgs.length) { buf.push(line); return; }
-    // Taking pictures out would tear a table row or a list item apart: there they become links with the alt text.
-    if (/^\s*\|/.test(line) || rest.includes("|") || (/^\s*([-*+]|\d+[.)])\s/.test(line) && /[\p{L}\p{N}]/u.test(rest.replace(/^\s*\d+[.)]/, "")))) {
-      buf.push(line.replace(/!\[([^\]]*)\]\(/g, (_m, alt) => `[${alt || "image"}](`).replace(/\[(\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g, "$1")
-        .replace(/<img\b[^>]*>/gi, (tag) => `[${tag.match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || "image"}](${tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1] ?? ""})`));
-      return;
-    }
-    const words = /[\p{L}\p{N}]/u.test(rest) ? rest : "", last = out[out.length - 1];
-    // buf is empty only when the line above held pictures too (a blank line would be in it).
-    if (!words && !buf.length && !gap && !apart && last?.imgs && !last.md && Boolean(last.center) === Boolean(center)) { last.imgs.push(...imgs); return; }
-    flush();
-    const h = words && line.match(/^\s*<h([1-6])\b/i); // <h1><img> Title</h1>: a heading with its icon
-    // Words before the first picture: the line is a row of text and pictures in source order.
-    const parts = words && !h && line.split(PICTURE).map(s => { const p = pictures(s); return p.imgs.length ? { img: p.imgs[0] } : { md: p.rest.replace(/<[^>]+>/g, "").trim() }; })
-      .filter(p => p.img || p.md);
-    push(h ? { imgs, md: words, h: Number(h[1]) } : parts && !parts[0].img ? { imgs, parts, md: words } : { imgs, md: words });
-    apart = false;
-  };
-  for (const line of text.split("\n")) {
-    if (!code && !fence) {
-      const open = !center && line.match(/<(div|p|h[1-6])\b[^>]*\balign\s*=\s*["']?center\b|<(center)\b/i);
-      if (open) { flush(); center = { tag: (open[1] ?? open[2]).toLowerCase(), depth: 0 }; apart = true; }
-    }
-    const tag = !code && !fence && center?.tag;
-    // Lines that are only the wrapper's tags (or a link around a picture inside it) draw nothing: leave them out.
-    const bare = tag && new RegExp(`^\\s*(<${tag}\\b[^>]*\\balign[^>]*>|</${tag}>|</?a\\b[^>]*>|<center>)\\s*$`, "i").test(line);
-    if (!bare) add(line);
-    if (!tag) continue;
-    center.depth += (line.match(new RegExp(`<${tag}\\b`, "gi"))?.length ?? 0) - (line.match(new RegExp(`</${tag}>`, "gi"))?.length ?? 0);
-    if (center.depth <= 0) { flush(); center = null; apart = true; }
-  }
-  if (code) endCode(); // an unclosed fence runs to the end, as in CommonMark
-  if (rows) endTable();
-  if (alert) endAlert();
-  if (det) endDetails();
-  flush();
-  return out;
-}
-
 // ---- find in the tab (FIND_CAP, findRegex, findAll: ./find.js) ----
-// What a Markdown block shows as words: link targets, image sources, tags and markers left out, so a hit is something readable.
-const MD_FONT = 15; // body text size of rendered Markdown, the em for headings and code (GitHub: 16)
-const mdVisible = (md) => md.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "")
-  .replace(/^\s{0,3}(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, "").replace(/[`*~]/g, "").replace(/(^|\W)_+|_+(?=\W|$)/g, "$1");
-
-// The editor's colours, all from the theme. Keys it isn't given fall back to its built-in dark palette, whatever the theme,
-// so every key is set.
-const editorSyntax = (t) => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1,
-  constant: t.ansi6, operator: t.ansi6, boolean: t.ansi3, "string.escape": t.ansi6, variable: t.foreground, punctuation: t.foreground,
-  // Markdown keys, in the own view's colours (mdLine in lib/highlight.js)
-  heading: t.ansi4, code: t.ansi2, strong: t.ansi5, emphasis: t.ansi5, link: t.ansi4, quote: t.dim, list: t.ansi6 });
-// The own view matches the editor (read off screenshots of both views): operators and the words and/or/not/new in its
-// operator colour, true/false in its boolean colour, null/None in ansi6, this/self plain, a Capitalised name or a member after "." plain
-// unless it is a built-in type or follows `class`. highlight.js can't tell those apart, so its pieces are adjusted here.
-const BUILTIN_TYPES = new Set(["int", "str", "float", "bool", "list", "dict", "set", "tuple", "bytes", "object", "string", "number", "boolean", "void", "any"]);
-const CODE_EXT = /\.(js|jsx|mjs|cjs|ts|tsx|py|go|rs|java|c|h|cpp|hpp|cs|php|rb|kt|swift|sh|zsh|bash)$/i;
-function editorColors(pieces, t, path) {
-  const code = CODE_EXT.test(path), py = /\.py$/i.test(path), typed = /\.(py|ts|tsx)$/i.test(path), out = [];
-  const { operator: OP_COLOR, boolean: BOOL_COLOR } = editorSyntax(t);
-  let before = "";
-  const add = (text, color) => { if (text) out.push({ text, color }); };
-  for (const sp of pieces) {
-    const w = sp.text.trim();
-    if (/^(true|false|True|False)$/.test(w)) add(sp.text, BOOL_COLOR);
-    else if (/^(null|undefined|None|nil)$/.test(w)) add(sp.text, t.ansi6);
-    else if (/^(this|self|cls)$/.test(w)) add(sp.text, undefined);
-    else if (code && /^(and|or|not|new)$/.test(w)) add(sp.text, OP_COLOR);
-    else if (sp.color && sp.color === t.ansi3) { // highlight.js's "type or member" colour, here remapped to ansi3
-      add(sp.text, BUILTIN_TYPES.has(w) || (/\bclass\s*$/.test(before) && !before.endsWith(".")) ? t.ansi3 : undefined);
-    }
-    else if (py && sp.color === t.ansi2 && /^("""|''').*\1?$/.test(w)) { // a one-line docstring: quotes plain, text as a comment
-      const q = w.slice(0, 3), end = w.length > 5 && w.endsWith(q) ? q : "";
-      add(q, undefined); add(w.slice(3, w.length - end.length), t.dim); add(end, undefined);
-    }
-    else if (!sp.color && code) {
-      // types in annotations (Python, TypeScript) as the editor colours them
-      const parts = sp.text.split(typed ? /([+\-*/%=<>!&|^~?]+|\b(?:int|str|float|bool|list|dict|set|tuple|bytes|object|string|number|boolean|void|any)\b)/ : /([+\-*/%=<>!&|^~?]+)/);
-      for (const part of parts) add(part, /^[+\-*/%=<>!&|^~?]+$/.test(part) && part !== "->" ? OP_COLOR : typed && BUILTIN_TYPES.has(part) ? t.ansi3 : undefined);
-    }
-    else add(sp.text, sp.color);
-    before += sp.text;
-  }
-  return out;
-}
-
-// a toward b by w (0..1), both "#rrggbb"; a when either isn't.
-function mixHex(a, b, w) {
-  const p = (c) => /^#[0-9a-f]{6}/i.test(c) ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : null, x = p(a), y = p(b);
-  return x && y ? "#" + x.map((v, i) => Math.round(v * w + y[i] * (1 - w)).toString(16).padStart(2, "0")).join("") : a;
-}
 
 function location() {
   const space = spaces().find(s => s.active), f = focused();
@@ -405,12 +104,11 @@ export default class Files extends View {
     if (p?.path) { // the file tab
       this.tab = true; this.back = []; this.fwd = []; this.space = p.space ?? null;
       this.handle = cx.focus_handle(); this.viewH = 400; this.viewW = 800;
-      this.imgs = new Map(); this.imgQueue = []; this.imgBusy = false; // source → cached file (false: failed, null: loading)
       // Find row under the header (shown by the search button or ⌘F, hidden by Esc or ×; the query is kept): list = hits in the shown view (lines, editor offsets, or Markdown blocks), cur = the current one.
       this.find = { open: false, q: "", list: [], cur: 0, mode: null, capped: false, case: false, word: false, regex: false, bad: false };
       try { Object.assign(this.find, JSON.parse(localStorage.getItem("files-copy.find") ?? "{}")); } catch {}
-      this.fmap = null; this.mdHits = new Set(); this.mdOpen = new Set(); this.mdScroll = ScrollHandle.new();
-      this.hold = false; this.holdCap = false; this.holdTimer = false; this.pending = false;
+      this.fmap = null; this.mdHits = new Set(); this.mdScroll = ScrollHandle.new(); this.md = this.makeMarkdown();
+      this.hold = false;
       this.findInput = InputState.new({ placeholder: "Find in file" });
       this.findInput.on("change", (_e, cx) => { this.find.q = this.findInput.value(); this.find.cur = 0; this.runFind(cx, true); });
       this.findInput.on("submit", (e, cx) => this.stepFind(e?.shift ? -1 : 1, cx));
@@ -711,15 +409,16 @@ export default class Files extends View {
     this.preview = /\.(md|markdown|svg)$/i.test(req.path); // Markdown and SVG open rendered; Source shows the text
     this.text = null; this.lines = null; this.spans = []; this.hover = null; this.mark = null; this.scrollY = 0; this.scrollX = 0; this.centre = null; this.longest = undefined;
     this.caret = this.anchor = { line: 0, col: 0 }; this.dragging = false; // the selection runs from anchor to caret
-    this.imgs = new Map(); this.mdCache = null; // pictures are copied again per opened file: an edited one shows anew
+    this.md.reset(); // pictures are copied again per opened file: an edited one shows anew
     // Markdown stays covered until its pictures are in and the text has settled, so nothing pops in (see mdPane).
-    this.hold = this.preview && /\.(md|markdown)$/i.test(req.path); this.holdCap = false; this.holdTimer = false; this.pending = false;
-    this.find.list = []; this.fmap = null; this.mdHits = new Set(); this.mdOpen = new Set(); this.mdGoto = req.anchor ?? null; this.find.cur = 0; this.confirmRevert = false; this.split = false; this.diskChanged = null;
+    this.hold = this.preview && /\.(md|markdown)$/i.test(req.path);
+    if (this.hold) cx.timer.after(3000, acx => { if (this.req === req) this.uncover(acx); }); // a slow picture can't keep it hidden
+    this.find.list = []; this.fmap = null; this.mdHits = new Set(); this.mdGoto = req.anchor ?? null; this.find.cur = 0; this.confirmRevert = false; this.split = false; this.diskChanged = null;
     // A hit from the panel's search in files: the find row opens with its query and options (not remembered).
     if (req.find?.q) { Object.assign(this.find, { q: req.find.q, open: true, case: Boolean(req.find.case), word: Boolean(req.find.word), regex: Boolean(req.find.regex) }); this.findInput.set_value(req.find.q); }
     // A picture is shown, not read as text (local files only: the app draws from its own folder).
     this.raster = RASTER.test(req.path);
-    if (this.raster) { if (req.on) this.fileError = "Images on another machine can't be shown"; cx.notify(); return; }
+    if (this.raster) { if (req.on) this.fileError = "Images on another machine can't be shown"; else this.loadPictures(cx); cx.notify(); return; }
     cx.spawn(async cx => {
       try {
         let text = await readTextFile(this.full(req.path), { on: req.on });
@@ -736,6 +435,8 @@ export default class Files extends View {
         else if (at) { this.mark = { line: at.line, ...wordAt(this.lines[at.line] ?? "", at.col) }; this.centre = at.line; }
         this.caretToMark();
         this.handle.focus();
+        this.loadPictures(cx);
+        if (!this.md.imgBusy) this.settle(cx); // nothing to wait for
         if (req.edit && this.editable) this.editFile(cx); // props.edit: open straight in the editor
       } catch { if (this.req === req) this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; }
       finally {
@@ -841,7 +542,7 @@ export default class Files extends View {
       if (this.find.open && this.find.q && this.findMode() === "editor") this.runFind(cx, false);
       // Auto-save: 1.5 s after the last edit. Split: the rendered side follows the typing (250 ms after it).
       if (this.autosave && dirty) { const g = ++this.autoGen; cx.timer.after(1500, acx => { if (g === this.autoGen && this.dirty && this.code) this.save(acx); }); }
-      if (this.split) { const g = ++this.splitGen; cx.timer.after(250, acx => { if (g === this.splitGen) acx.notify(); }); }
+      if (this.split) { const g = ++this.splitGen; cx.timer.after(250, acx => { if (g === this.splitGen) { this.loadPictures(acx); acx.notify(); } }); }
     });
     if (focus) this.code.focus();
   }
@@ -885,7 +586,7 @@ export default class Files extends View {
       try { await writeTextFile(this.full(req.path), value, this.text); ok = true; }
       catch (e) { this.status = `Not saved: ${String(e).includes("stale") ? "the file changed on disk since it was opened" : e}`; }
       this.saving = false;
-      if (ok && this.req === req) { this.text = value; this.dirty = this.code?.value() !== value; this.status = "Saved"; this.imgs.delete(this.full(req.path)); }
+      if (ok && this.req === req) { this.text = value; this.dirty = this.code?.value() !== value; this.status = "Saved"; this.md.imgs.delete(this.full(req.path)); this.loadPictures(cx); }
       cx.notify();
       then?.(ok, cx);
     });
@@ -1069,211 +770,70 @@ export default class Files extends View {
 
   // ---- tab: images ----
 
-  // The cached file for a picture (a path under the app folder), false when it can't be had, null while it's
-  // fetched; asks for it the first time. Fetches run one at a time, from a timer (render's cx can't spawn).
-  want(src, cx) {
-    if (!this.imgs.has(src)) {
-      if (this.imgs.size >= 200) return false; // ponytail: a document with more pictures shows the rest as text
-      this.imgs.set(src, null); this.imgQueue.push(src);
-      if (!this.imgBusy) { this.imgBusy = true; cx.timer.after(0, acx => this.fetchImages(acx)); }
-    }
-    return this.imgs.get(src);
-  }
-  fetchImages(cx) {
-    cx.spawn(async cx => {
-      while (this.imgQueue.length) {
-        const src = this.imgQueue.shift();
-        let file = false;
-        try {
-          const r = await exec("sh", ["-c", IMG_SCRIPT, "files-img", src, `${appHome()}/${IMG_DIR}`, fnv(src), extOf(src)], { timeout: 30000 });
-          if (r.code === 0 && r.stdout.trim()) file = `${IMG_DIR}/${r.stdout.trim()}`;
-        } catch {}
-        if (this.imgs.get(src) === null) { this.imgs.set(src, file); cx.notify(); }
-      }
-      this.imgBusy = false;
+  // Rendered Markdown: pictures and links relative to the open file (remote: web pictures only).
+  makeMarkdown() {
+    return new Markdown({
+      mod: "files-copy", scroll: this.mdScroll,
+      loaded: (cx) => this.settle(cx),
+      source: (src) => {
+        if (/^https?:\/\//i.test(src)) return src;
+        if (/^[a-z][a-z0-9+.-]*:/i.test(src) || this.req.on) return null;
+        let p = src.split(/[?#]/)[0];
+        try { p = decodeURIComponent(p); } catch {}
+        return p.startsWith("/") ? p : `${this.full(this.req.path).replace(/\/[^/]*$/, "")}/${p}`;
+      },
+      // A linked file opens in this tab (⌘[ goes back), scrolled to its #anchor once shown (mdPane).
+      relative: (path, anchor, cx) => {
+        const parts = [], root = this.req.root;
+        for (const p of (path.startsWith("/") ? `${root}${path}` : this.full(this.req.path).replace(/[^/]*$/, "") + path).split("/")) {
+          if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p);
+        }
+        const full = `/${parts.join("/")}`;
+        this.back.push({ path: this.req.path, top: this.scrollY, mark: this.mark }); this.fwd = [];
+        this.jump(full.startsWith(`${root}/`) ? full.slice(root.length + 1) : full, cx, null, anchor);
+      },
+      refused: (url, cx) => { this.status = `Link not opened: ${url}`; cx.notify(); },
     });
   }
-  // A picture's source as a fetchable path or URL; null when it can't be shown (data: URIs, a file on another machine).
-  imgSource(src) {
-    if (/^https?:\/\//i.test(src)) return src;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(src) || this.req.on) return null;
-    let p = src.split(/[?#]/)[0];
-    try { p = decodeURIComponent(p); } catch {}
-    return p.startsWith("/") ? p : `${this.full(this.req.path).replace(/\/[^/]*$/, "")}/${p}`;
+  // Fetches what the shown file draws as pictures. Called when its text arrives or changes, never from render().
+  loadPictures(cx) {
+    const path = this.req.path;
+    if (this.raster || /\.svg$/i.test(path)) { if (!this.req.on) this.md.load([this.full(path)], cx); }
+    else if (/\.(md|markdown)$/i.test(path)) { const text = this.code ? this.code.value() : this.text; if (text !== null) this.md.prefetch([text], cx); }
   }
-  // A picture of a rendered document: its theme's source; with a link, a click follows it.
-  mdPicture(im, t, cx) {
-    const el = this.picture(this.imgSource(im.dark && isDark(t.background) ? im.dark : im.src), im.alt, im.width, t, cx);
-    if (!im.href) return el;
-    return div().id(`files-md-link-${this.linkSeq++}`).max_w_full().cursor_pointer().tooltip(im.href)
-      .on_click((_e, cx) => this.openLink(im.href, cx)).child(el);
+  // The pictures are in: lift the cover once the text has settled.
+  settle(cx) {
+    const req = this.req;
+    if (this.hold && this.text !== null) cx.timer.after(150, acx => { if (this.req === req && !this.md.imgBusy) this.uncover(acx); });
   }
-  // Web and mail links go to the system; #anchors scroll; other paths open in this tab (⌘[ goes back).
-  openLink(url, cx) {
-    url = url.replace(/^file:\/\/(localhost)?/i, "");
-    if (/^https?:\/\//i.test(url)) return cx.open_url(url);
-    if (/^mailto:/i.test(url)) return void exec("open", [url]).catch(() => {});
-    if (/^[a-z][a-z0-9+.-]*:/i.test(url)) { this.status = `Link not opened: ${url}`; return void cx.notify(); } // no other scheme goes to the system
-    let [path, anchor] = url.split("#");
-    try { path = decodeURIComponent(path.split("?")[0]); anchor = anchor && decodeURIComponent(anchor); } catch {}
-    if (!path) return this.scrollToAnchor(anchor, cx);
-    const parts = [];
-    for (const p of (path.startsWith("/") ? `${this.req.root}${path}` : this.full(this.req.path).replace(/[^/]*$/, "") + path).split("/")) {
-      if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p);
-    }
-    const full = `/${parts.join("/")}`, root = this.req.root;
-    const target = full.startsWith(`${root}/`) ? full.slice(root.length + 1) : full;
-    this.back.push({ path: this.req.path, top: this.scrollY, mark: this.mark }); this.fwd = [];
-    this.jump(target, cx, null, anchor || null); // scrolled to once the file is shown (mdPane)
+  // Shows the rendered view and scrolls to the #anchor a link asked for.
+  uncover(cx) {
+    if (!this.hold) return;
+    this.hold = false; cx.notify();
+    const anchor = this.mdGoto, req = this.req;
+    this.mdGoto = null;
+    if (anchor) cx.timer.after(50, acx => { if (this.req === req) this.md.scrollToAnchor(anchor, acx); });
   }
-  scrollToAnchor(anchor, cx) {
-    if (!anchor) return;
-    const seen = new Map();
-    const i = (this.mdCache?.blocks ?? []).findIndex(b => {
-      if (!b.h) return false;
-      const base = slug(mdVisible(b.md.replace(/\s+#+\s*$/, ""))), n = seen.get(base) ?? 0;
-      seen.set(base, n + 1);
-      return (n ? `${base}-${n}` : base) === anchor.toLowerCase();
-    });
-    if (i >= 0) { this.mdScroll.scroll_to_item(i); cx.notify(); }
-  }
-  mdText(id, md) {
-    return TextView.markdown(id, md).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
-  }
-  picture(src, alt, width, t, cx) {
-    const file = src ? this.want(src, cx) : false;
-    if (file === null) this.pending = true;
-    if (file) return image(file).max_w_full().when(Boolean(width), e => e.w(width));
-    return div().text_size(12).text_color(t.dim).child(`[${alt || "image"}${file === null ? " …" : ""}]`);
-  }
-  // Rendered Markdown with its pictures (blocks cached by the text).
-  mdBlocksOf(text) {
-    if (this.mdCache?.text !== text) this.mdCache = { text, blocks: mdBlocks(text) };
-    return this.mdCache.blocks;
-  }
+  mdBlocksOf(text) { return this.md.blocks(this.req.path, text); }
   mdView(text, t, cx) {
-    const blocks = this.mdBlocksOf(text), id = `files-md-${this.req.path}`;
-    this.pending = false; // set by picture() while a picture is still being fetched
-    this.linkSeq = 0;
     const marks = Boolean(this.find.q) && this.find.mode === "md", cur = this.find.list[this.find.cur]?.block;
-    return blocks.map((b, i) => {
-      const el = this.mdBlock(b, i, `${i}`, id, t, cx, i === cur);
-      // The block holding the current hit is shaded, blocks holding others get a thin accent edge (TextView can't mark words).
-      return marks ? div().pl(10).border_l(2).border_color(i === cur ? t.accent : this.mdHits.has(i) ? t.accent + "55" : t.background)
-        .when(i === cur, e => e.bg(t.accent + "18")).child(el) : el;
-    });
-  }
-  // One block; `key` is unique through nesting (alerts and <details> hold blocks), `hit`: the current find hit is inside.
-  mdBlock(b, i, key, id, t, cx, hit) {
-    const children = () => b.blocks.map((c, j) => this.mdBlock(c, j, `${key}.${j}`, id, t, cx, hit));
-    let el = b.hr ? div().h(3).my(24).bg(t.border)
-      : b.table ? this.mdTable(b, key, id, t, cx)
-      : b.alert ? this.mdAlert(b, t, children())
-      : b.details !== undefined ? this.mdDetails(b, key, t, cx, hit, children)
-      : b.h ? this.mdHeading(b, i, t, cx)
-      : b.code !== undefined ? this.mdCode(b, key, t, cx)
-      : b.parts
-      // ponytail: each run of text is its own box, so a long one wraps under the picture rather than around it.
-      ? h_flex().flex_wrap().items_center().gap(4).mb(12).when(Boolean(b.center), el => el.justify_center())
-        .children(b.parts.map((p, j) => p.img
-          ? this.mdPicture(p.img, t, cx)
-          : div().max_w_full().child(this.mdText(`${id}-${key}-${j}`, p.md))))
-      : b.imgs
-      ? h_flex().flex_wrap().items_center().gap(8).py(4).mb(12).when(Boolean(b.center), el => el.justify_center())
-        .children(b.imgs.map(im => this.mdPicture(im, t, cx)))
-        .when(Boolean(b.md), el => el.child(div().flex_1().min_w(0).child(this.mdText(`${id}-${key}`, b.md))))
-      : div().mb(12).child(this.mdText(`${id}-${key}`, b.md)); // TextView adds no space after its last element
-    // TextView ignores text_center in a paragraph with inline code: such a block shrinks to its text and flex centres it.
-    if (b.center) el = !b.h && !b.imgs && !b.blocks && !b.table && b.md?.includes("`")
-      ? div().w_full().flex().justify_center().child(div().max_w_full().child(el))
-      : div().w_full().text_center().child(el);
-    return el;
-  }
-  // A table as GitHub draws it: as wide as its content, bordered, header bold and centred, every second row shaded.
-  // Every row gets the same column widths and shrink rule, so the columns stay aligned; narrow ones don't shrink.
-  mdTable(b, key, id, t, cx) {
-    const { align, rows, widths } = b.table, stripe = mixHex(t.foreground, t.background, 0.05);
-    const cell = (c, r, i) => {
-      const side = align[i] ?? (r ? "left" : "center"), words = c.rest.trim();
-      return div().w(widths[i]).min_w_0().px(13).py(6).border_r(1).border_b(1).border_color(t.border)
-        .when(widths[i] <= 160, e => e.flex_shrink_0())
-        .when(!r, e => e.font_semibold())
-        .flex().flex_wrap().items_center().gap(8)
-        .when(side === "center", e => e.justify_center()).when(side === "right", e => e.justify_end())
-        .children(c.imgs.map(im => this.mdPicture(im, t, cx)))
-        .when(Boolean(words), e => e.child(div().max_w_full().child(this.mdText(`${id}-${key}-${r}-${i}`, words))));
-    };
-    // Wider than the view (many narrow columns): it scrolls sideways, as on GitHub.
-    return div().mb(16).child(div().id(`files-md-table-${key}`).overflow_x_scrollbar().child(div().flex().when(Boolean(b.center), e => e.justify_center())
-      .child(v_flex().max_w_full().border_t(1).border_l(1).border_color(t.border)
-        .children(rows.map((row, r) => div().flex().when(r > 0 && r % 2 === 0, e => e.bg(stripe))
-          .children(row.map((c, i) => cell(c, r, i))))))));
-  }
-  // A GitHub alert: a coloured bar and title with an icon over the quoted text.
-  mdAlert(b, t, children) {
-    const color = { note: t.ansi4, tip: t.ansi2, important: t.ansi5, warning: t.ansi3, caution: t.ansi1 }[b.alert];
-    return div().mb(16).pl(16).pt(8).border_l(4).border_color(color)
-      .child(h_flex().items_center().gap(8).mb(8).text_color(color).font_semibold()
-        .child(svg(`mods/files-copy/alert-${b.alert}.svg`).size(16))
-        .child(b.alert[0].toUpperCase() + b.alert.slice(1)))
-      .children(children);
-  }
-  // <details>: collapsed unless `open`, a click on the summary toggles it; a current find hit inside opens it.
-  mdDetails(b, key, t, cx, hit, children) {
-    const open = hit || this.mdOpen.has(key) !== b.open;
-    return div().mb(16)
-      .child(h_flex().id(`files-md-details-${key}`).items_center().gap(6).mb(open ? 8 : 0).cursor_pointer()
-        .on_click((_e, cx) => { if (!this.mdOpen.delete(key)) this.mdOpen.add(key); cx.notify(); })
-        .child(svg(`mods/files-copy/chevron-${open ? "down" : "right"}.svg`).size(14).text_color(t.muted))
-        .child(b.details))
-      .when(open, e => e.child(div().pl(20).children(children())));
-  }
-  // A heading as github-markdown-css draws it: 2 / 1.5 / 1.25 / 1 / 0.875 / 0.85 em of the body text, semibold,
-  // 24 px above and 16 below, h1 and h2 underlined, h6 dimmed. Inline markup shows as plain words.
-  mdHeading(b, i, t, cx) {
-    const size = MD_FONT * [2, 1.5, 1.25, 1, 0.875, 0.85][b.h - 1];
-    return div().text_size(size).font_semibold().line_height(1.25).mt(i ? 24 : 0).mb(16)
-      .text_color(b.h === 6 ? t.dim : t.foreground)
-      .when(b.h <= 2, e => e.pb(size * 0.3).border_b(1).border_color(t.border))
-      .child(h_flex().flex_wrap().items_center().gap(8).when(Boolean(b.center), e => e.justify_center())
-        .children((b.imgs ?? []).map(im => this.mdPicture(im, t, cx)))
-        .child(mdVisible(b.md.replace(/\s+#+\s*$/, "")).trim()));
-  }
-  // A fenced code block like GitHub's: a shaded box, the theme's syntax colours (as in View), a copy button.
-  mdCode(b, key, t, cx) {
-    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`;
-    const rows = b.code.split("\n").map(line => h_flex().whitespace_nowrap().min_h(MD_FONT * 0.85 * 1.45)
-      .children((lang ? editorColors(highlight(line, lang, { ...t, ansi3: t.ansi1, ansi6: t.ansi3 }), t, path) : [{ text: line }])
-        .map(sp => div().when(Boolean(sp.color), e => e.text_color(sp.color)).child(sp.text || " "))));
-    const copied = this.mdCopied === key;
-    return div().relative().mb(16).ml(b.indent ? 24 : 0).rounded(6).bg(mixHex(t.foreground, t.background, 0.05))
-      .child(div().id(`files-md-code-${key}`).overflow_x_scrollbar().p(16)
-        .font_family(settings().font_family ?? "JetBrains Mono").text_size(MD_FONT * 0.85).children(rows))
-      .child(div().id(`files-md-copy-${key}`).absolute().top(8).right(8).size(26).flex().items_center().justify_center().rounded(6)
-        .cursor_pointer().text_color(copied ? t.ansi2 : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(copied ? "Copied" : "Copy").on_click((_e, cx) => { cx.write_to_clipboard(b.code); this.mdCopied = key; cx.notify(); })
-        .child(svg("mods/files-copy/copy.svg").size(14)));
+    const els = this.md.view(this.req.path, text, t, cx, marks ? cur : undefined);
+    // The block holding the current hit is shaded, blocks holding others get a thin accent edge (TextView can't mark words).
+    return !marks ? els : els.map((el, i) => div().pl(10).border_l(2).border_color(i === cur ? t.accent : this.mdHits.has(i) ? t.accent + "55" : t.background)
+      .when(i === cur, e => e.bg(t.accent + "18")).child(el));
   }
   // The rendered view with a cover over it until it is complete: the first frame lays everything out under the
   // cover, so the text and pictures are already in place when it lifts (one redraw, not one per picture).
   mdPane(t, cx) {
-    const blocks = this.mdView(this.code ? this.code.value() : this.text, t, cx), req = this.req;
+    const blocks = this.mdView(this.code ? this.code.value() : this.text, t, cx);
     const hold = this.hold;
-    if (this.mdGoto && !hold && !this.pending && blocks.length) {
-      const anchor = this.mdGoto; this.mdGoto = null;
-      cx.timer.after(50, acx => { if (this.req === req) this.scrollToAnchor(anchor, acx); });
-    }
-    if (hold) {
-      if (!this.holdCap) { this.holdCap = true; cx.timer.after(3000, acx => { if (this.req === req && this.hold) { this.hold = false; acx.notify(); } }); } // a slow picture can't keep it hidden
-      if (!this.pending && !this.holdTimer) { this.holdTimer = true; cx.timer.after(150, acx => { this.holdTimer = false; if (this.req === req && this.hold && !this.pending) { this.hold = false; acx.notify(); } }); }
-    }
     return v_flex().flex_1().min_w(0).min_h(0).relative()
-      .child(div().id("files-md").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.mdScroll).px(24).py(16).text_size(MD_FONT).children(blocks))
+      .child(div().id("files-md").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.mdScroll).px(24).py(16).text_size(this.md.size).children(blocks))
       .when(hold, el => el.child(div().absolute().inset_0().flex().items_center().justify_center().bg(t.background).text_color(t.dim).child("Loading…")));
   }
   // A picture file, scaled down to the view's width (the view scrolls when it's taller).
   imageView(t, cx) {
-    const file = this.fileError ? false : this.want(this.full(this.req.path), cx);
+    const file = this.fileError ? false : this.md.want(this.full(this.req.path));
     return div().id("files-img").flex_1().min_h(0).overflow_y_scrollbar().p(16)
       .child(file ? image(file).max_w_full() : div().text_color(t.dim).child(this.fileError || (file === null ? "Loading image…" : "Cannot show this image")));
   }
@@ -1532,7 +1092,7 @@ export default class Files extends View {
       .on_click((_e, cx) => { if (enabled && !on) act(cx); }).child(svg(`mods/files-copy/${icon}.svg`).size(13));
     const rerun = (cx) => { if (this.find.open) this.runFind(cx, true); else cx.notify(); };
     const cells = [];
-    if (hasPreview) cells.push(["files-mode-first", "eye", isSvg ? "Preview: the picture (as saved)" : "Preview: the rendered Markdown (read-only)", this.preview, true, cx => { this.preview = true; rerun(cx); }]);
+    if (hasPreview) cells.push(["files-mode-first", "eye", isSvg ? "Preview: the picture (as saved)" : "Preview: the rendered Markdown (read-only)", this.preview, true, cx => { this.preview = true; this.loadPictures(cx); rerun(cx); }]);
     cells.push([hasPreview ? "files-mode-view" : "files-mode-first", "file-text", "View: the read-only text (search hits are tinted here)", !this.preview && !this.code, Boolean(this.lines) || (Boolean(this.code) && !this.dirty),
       cx => { this.preview = false; if (this.code) this.showView(cx); else rerun(cx); }]);
     cells.push(["files-mode-edit", "square-pen", "Edit this file (⌘-click definitions are off while editing)", editing, this.editable,
@@ -1576,7 +1136,7 @@ export default class Files extends View {
           cx => this.revert(cx), this.confirmRevert, this.confirmRevert ? t.ansi1 : null)))
         .when(Boolean(this.code) && this.editable, el => el.child(button("files-auto", "clock", this.autosave ? "Auto-save on: saves 1.5 s after the last edit" : "Auto-save off (click to save 1.5 s after the last edit)",
           cx => { this.autosave = !this.autosave; try { localStorage.setItem("files-copy.autosave", this.autosave ? "1" : "0"); } catch {} if (this.autosave && this.dirty) this.save(cx); cx.notify(); }, this.autosave)))
-        .when(Boolean(this.code) && !this.preview && /\.(md|markdown)$/i.test(path), el => el.child(button("files-split", "columns", this.split ? "Hide the rendered Markdown" : "Show the rendered Markdown beside the editor", cx => { this.split = !this.split; cx.notify(); }, this.split)))
+        .when(Boolean(this.code) && !this.preview && /\.(md|markdown)$/i.test(path), el => el.child(button("files-split", "columns", this.split ? "Hide the rendered Markdown" : "Show the rendered Markdown beside the editor", cx => { this.split = !this.split; if (this.split) this.loadPictures(cx); cx.notify(); }, this.split)))
         .when(this.dirty, el => el.child(button("files-save", "save", this.saving ? "Saving…" : "Save (⌘S)", cx => this.save(cx), false, t.accent)))
         // One mode group for every file: View (the read-only text), Edit (the editor), and for Markdown and SVG also Preview
         // (rendered / the picture as saved; with unsaved edits as typed). View is off while edits are unsaved.

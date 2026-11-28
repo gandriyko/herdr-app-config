@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, run, knownAgents, layout, appHome } from "herdr";
 import { migrate, modelFor, settingsFor, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
 import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, copilotTip, approval, copilotOverview, repoOfUrl } from "./pr-badges.js";
+import { Markdown } from "./markdown.js";
 
 // My open pull requests in the repo of the focused folder, via the `gh` CLI. Click opens the PR in a popup
 // (description, who approved, comments and reviews); the popup has Open (browser) and Copy link.
@@ -204,6 +205,11 @@ export default class Prs extends View {
   init(_props, cx) {
     this.starting = new Set(); // PR urls whose worktree is being made
     this.agents = new Map(); // machine -> { argv, name } (see loadAgents)
+    // GitHub-like Markdown of descriptions and comments; a repo-relative link opens the file on GitHub.
+    this.md = new Markdown({ mod: "prs", size: 13, relative: (path, _anchor, cx) => {
+      const repo = this.detailPr?.url.split("/pull/")[0];
+      if (repo) cx.open_url(`${repo}/blob/HEAD/${path.replace(/^(\.?\/)+/, "")}`);
+    } });
     // Opened as a popup for one PR (click on a row): its description, approvals, comments and reviews.
     if (props()?.pr) { this.detailPr = props().pr; this.cpOpen = new Set(); this.loadDetail(cx); return; }
     // Opened as a dialog from the header's + : a new pull request for the branch of that folder.
@@ -403,6 +409,8 @@ export default class Prs extends View {
         this.detail = { me, mineApproved: Boolean(me && by.includes(me)), title: v.title, body: v.body ?? "", author: v.author?.login, from: v.headRefName, to: v.baseRefName, created: v.createdAt,
           approvedBy: by, comments: items, threads: rest, copilot: cp };
         this.detailError = null;
+        // The popup has no timer of its own, so pictures are fetched from here (see markdown.js prefetch).
+        this.md.prefetch([v.body, ...items.map((c) => c.body), cp?.summary, cp?.what, ...threads.flatMap((th) => (th.comments?.nodes ?? []).map((c) => c.body))], cx);
       } catch (e) { this.detailError = String(e.message ?? e); }
       cx.notify();
     });
@@ -485,7 +493,7 @@ export default class Prs extends View {
         const lines = out.split("\n"), title = lines.shift().replace(/^[#>\s*"'`]+|["'`\s*]+$/g, "").replace(/^title:\s*/i, "").trim();
         this.crTitle.set_value(title.slice(0, 120));
         this.crBody.set_value(lines.join("\n").trim());
-        cr.preview = true; cr.rev++; // show what the AI wrote as rendered markdown; Write edits it
+        cr.preview = true; cr.rev++; this.md.prefetch([this.crBody.value()], cx); // show what the AI wrote as rendered markdown; Write edits it
       } catch (e) { cr.note = `Generate failed: ${e.message ?? e}`; }
       cr.generating = false; cx.notify();
     });
@@ -514,7 +522,7 @@ export default class Prs extends View {
     });
   }
 
-  createView(t) {
+  createView(t, cx) {
     const cr = this.cr, title = this.crTitle.value().trim();
     const ready = Boolean(title && cr.root && !cr.loading && !cr.error && !cr.existing && !cr.creating && !cr.generating);
     const btn = (id, label, act, { primary = false, enabled = true } = {}) => div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(6).border_1().text_size(12)
@@ -551,13 +559,13 @@ export default class Prs extends View {
                 .children([["write", "Write", false], ["preview", "Preview", true]].map(([id, label, v]) => div().id(`cr-${id}`).h(26).px(10).flex().items_center().cursor_pointer().text_size(12)
                   .bg(cr.preview === v ? t.selected : t.background).text_color(cr.preview === v ? t.foreground : t.muted)
                   .when(cr.preview !== v, (e) => e.hover((s) => s.bg(t.hover)))
-                  .on_click((_e, cx) => { if (cr.preview !== v) { cr.preview = v; cr.rev++; cx.notify(); } }).child(label))))
+                  .on_click((_e, cx) => { if (cr.preview !== v) { cr.preview = v; cr.rev++; if (v) this.md.prefetch([this.crBody.value()], cx); cx.notify(); } }).child(label))))
               .child(btn("cr-models", "MR settings…", () => cr.pk
                 ? openOverlay({ mod: "wb-ai", kind: "dialog", width: 560, props: { use: "mr", project: cr.pk, projectName: projectName(cr.pk) } })
                 : openOverlay({ mod: "wb-ai", kind: "window", key: "wb-ai", width: 580 }))))
             .child(cr.preview
               ? v_flex().id("cr-preview").h(240).flex_none().px(12).py(8).rounded(7).border_1().border_color(t.border).bg(t.background).overflow_y_scrollbar()
-                .child(this.crBody.value().trim() ? TextView.markdown(`cr-md-${cr.rev}`, this.crBody.value()) : div().text_color(t.dim).child("Nothing to preview yet"))
+                .child(this.crBody.value().trim() ? this.md.element(`cr-md-${cr.rev}`, this.crBody.value(), t, cx) : div().text_color(t.dim).child("Nothing to preview yet"))
               : div().id("cr-desc").h(240).flex_none().px(10).py(8).rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
                 .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.crBody).w_full().h(224).text_size(12).text_color(t.foreground)))))
           .child(h_flex().id("cr-draft").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { cr.draft = !cr.draft; cx.notify(); })
@@ -572,7 +580,7 @@ export default class Prs extends View {
         .child(btn("cr-create", cr.creating ? (cr.pushed ? "Creating…" : "Pushing…") : cr.pushed ? "Create pull request" : "Push and create pull request", (cx) => this.crCreate(cx), { primary: true, enabled: ready })));
   }
 
-  detailView(t) {
+  detailView(t, cx) {
     const pr = this.detailPr, d = this.detail;
     // The repo (the popup also opens from other mods, e.g. jira, where the repo isn't on screen).
     const repo = repoOfUrl(pr.url);
@@ -613,15 +621,15 @@ export default class Prs extends View {
           .child(v_flex().gap(5).children([meta("Author", d.author), meta("Branches", `${d.from} → ${d.to}`), meta("Opened", when(d.created)),
             meta("Approved by", d.approvedBy.length ? d.approvedBy.join(", ") : "nobody yet")].filter(Boolean)))
           .child(div().h(1).bg(t.border))
-          .child(d.body.trim() ? TextView.markdown(`pr-desc-${pr.number}`, d.body) : div().text_color(t.dim).child("No description"))
-          .when(Boolean(d.copilot), (e) => e.child(div().h(1).bg(t.border)).child(this.copilotCard(d.copilot, t)))
+          .child(d.body.trim() ? this.md.element(`pr-desc-${pr.number}`, d.body, t, cx) : div().text_color(t.dim).child("No description"))
+          .when(Boolean(d.copilot), (e) => e.child(div().h(1).bg(t.border)).child(this.copilotCard(d.copilot, t, cx)))
           .when(d.comments.length > 0, (e) => e
             .child(div().h(1).bg(t.border))
             .child(div().text_size(11).font_semibold().text_color(t.dim).child(`COMMENTS · ${d.comments.length}`))
             .children(d.comments.map((c) => v_flex().gap(4).p(10).rounded(8).bg(t.raised)
               .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child(c.author ?? "")).child(div().text_color(t.dim).child(when(c.at)))
                 .when(Boolean(c.extra), (e) => e.child(div().text_color(t.muted).child(c.extra))))
-              .when(Boolean(c.body), (e) => e.child(TextView.markdown(`pr-c-${c.id}`, c.body))))))
+              .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-c-${c.id}`, c.body, t, cx))))))
           .when(d.threads.length > 0, (e) => e
             .child(div().h(1).bg(t.border))
             .child(div().text_size(11).font_semibold().text_color(t.dim).child(`OPEN THREADS · ${d.threads.length}`))
@@ -631,18 +639,18 @@ export default class Prs extends View {
                 .when(th.isOutdated, (e) => e.child(div().flex_none().text_color(t.dim).child("outdated"))))
               .children((th.comments?.nodes ?? []).map((c, j) => v_flex().gap(4)
                 .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
-                .when(Boolean(c.body), (e) => e.child(TextView.markdown(`pr-t-${i}-${j}`, c.body))))))))));
+                .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-t-${i}-${j}`, c.body, t, cx))))))))));
   }
 
   // Copilot's overview, laid out like GitHub's: verdict, summary, open issues with a severity pill (click opens the thread),
   // "What changed" folded, review effort.
-  copilotCard(cp, t) {
+  copilotCard(cp, t, cx) {
     const sev = { high: t.ansi1, medium: t.working, low: t.accent };
     const n = cp.issues.length;
     return v_flex().gap(10).p(12).rounded(8).border_1().border_color(t.border)
       .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child("Copilot")).child(div().text_color(t.dim).child(`commented ${when(cp.at)}`)))
       .child(div().text_size(15).font_semibold().child(cp.verdict))
-      .when(Boolean(cp.summary), (e) => e.child(TextView.markdown(`pr-cp-sum-${this.detailPr.number}`, cp.summary)))
+      .when(Boolean(cp.summary), (e) => e.child(this.md.element(`pr-cp-sum-${this.detailPr.number}`, cp.summary, t, cx)))
       .child(div().text_size(12).font_semibold().child(`${n} open issue${n === 1 ? "" : "s"}${cp.resolved ? ` · ${cp.resolved} resolved` : ""}`))
       // Click unfolds the issue's thread (Copilot's explanation and replies); without a loaded thread it opens GitHub.
       .children(cp.issues.map((i, k) => {
@@ -663,13 +671,13 @@ export default class Prs extends View {
                 .on_click(() => exec("open", [i.url])).child("Open on GitHub ↗")))
             .children((th.comments?.nodes ?? []).map((c, j) => v_flex().gap(4)
               .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
-              .when(Boolean(c.body), (e) => e.child(TextView.markdown(`pr-cp-c-${k}-${j}`, c.body)))))));
+              .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-cp-c-${k}-${j}`, c.body, t, cx)))))));
       }))
       .when(Boolean(cp.what), (e) => e
         .child(h_flex().id("pr-cp-what").gap(6).items_center().text_size(12).font_semibold().cursor_pointer()
           .on_click((_e, cx) => { this.cpWhat = !this.cpWhat; cx.notify(); })
           .child(div().w(10).text_color(t.dim).child(this.cpWhat ? "▾" : "▸")).child("What changed in this PR"))
-        .when(Boolean(this.cpWhat), (e2) => e2.child(TextView.markdown(`pr-cp-what-${this.detailPr.number}`, cp.what))))
+        .when(Boolean(this.cpWhat), (e2) => e2.child(this.md.element(`pr-cp-what-${this.detailPr.number}`, cp.what, t, cx))))
       .when(Boolean(cp.effort), (e) => e.child(div().text_size(11).text_color(t.dim).child(cp.effort)));
   }
 
@@ -747,8 +755,8 @@ export default class Prs extends View {
   }
 
   render(cx) {
-    if (this.detailPr) return this.detailView(theme());
-    if (this.cr) return this.createView(theme());
+    if (this.detailPr) return this.detailView(theme(), cx);
+    if (this.cr) return this.createView(theme(), cx);
     const t = theme();
     const q = this.query;
     const shown = !q ? this.prs : this.prs.filter((pr) => [pr.title, pr.body, pr.headRefName, pr.author?.login, `#${pr.number}`].some((s) => (s ?? "").toLowerCase().includes(q)));
