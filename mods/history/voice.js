@@ -206,7 +206,7 @@ export class Voice {
   // A line under the box while the mic works: how to finish, or that recognition runs; null otherwise.
   status(t) {
     if (!this.state) return null;
-    return div().flex_none().px(10).pt(6).truncate().text_size(11).text_color(this.state === "rec" ? t.ansi1 : t.dim)
+    return div().flex_none().px(10).pt(6).truncate().text_size(12).text_color(this.state === "rec" ? t.ansi1 : t.dim)
       .child(this.state === "rec" ? `● Recording: speak, then release the button (max ${VOICE_MAX} s)`
         : this.phase === "clean" ? `Claude (${CLEANUP_MODEL}) is cleaning up the text…`
         : `Recognizing speech (${this.engine === "macos" ? "macOS" : "whisper"})…`);
@@ -216,12 +216,12 @@ export class Voice {
   setupCard(t) {
     const miss = this.setup, cmds = setupCommands(miss);
     const status = (key, label) => h_flex().gap(4).child(div().text_color(miss.has(key) ? t.ansi1 : t.ansi2).child(miss.has(key) ? "✗" : "✓")).child(label);
-    const button = (id, label, primary, onClick) => div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(7).cursor_pointer().text_size(12)
+    const button = (id, label, primary, onClick) => div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(7).cursor_pointer().text_size(13)
       .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground).hover((s) => s.opacity(0.9)).on_click(onClick).child(label);
     return v_flex().p(8).gap(8).text_color(t.muted)
       .child(div().text_color(t.foreground).font_semibold().child("Voice input needs setup"))
       .child(div().child("It records with ffmpeg and turns speech into text with whisper-cpp, on this Mac, offline."))
-      .child(h_flex().gap(12).text_size(11)
+      .child(h_flex().gap(12).text_size(12)
         .child(status("whisper", "whisper-cli")).child(status("ffmpeg", "ffmpeg")).child(status("model", "model (1.6 GB)")))
       .child(div().child(miss.has("whisper") || miss.has("ffmpeg") ? "Run in a terminal (brew is Homebrew, brew.sh):" : "Run in a terminal:"))
       .child(div().p(8).rounded(7).bg(t.raised).border_1().border_color(t.border)
@@ -230,6 +230,6 @@ export class Voice {
         .child(button("voice-copy", "Copy commands", true, (_e, cx) => cx.write_to_clipboard(cmds.join("\n"))))
         .child(button("voice-check", "Check again", false, (_e, cx) => this.check(cx)))
         .child(button("voice-close", "Close", false, (_e, cx) => { this.setup = null; cx.notify(); })))
-      .child(div().text_size(11).text_color(t.dim).child("macOS asks for microphone access for Herdr on the first recording."));
+      .child(div().text_size(12).text_color(t.dim).child("macOS asks for microphone access for Herdr on the first recording."));
   }
 }

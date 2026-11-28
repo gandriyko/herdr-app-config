@@ -202,7 +202,7 @@ export default class History extends View {
     // ponytail: measured against one TextView per message on a 182-message, 76k-char session: no footprint difference
     // above the ~10 MB noise; opening all 182 took 1.3 s of CPU instead of 1.1 s; idle CPU unchanged.
     this.md = new Markdown({
-      mod: "history", size: 12, source: () => null,
+      mod: "history", source: () => null,
       allow: () => Boolean(this.cmd),
       relative: (path) => { if (path.startsWith("/")) exec("open", [path]).catch(() => {}); },
       // While ⌘ is held, each link gets an accent fill: it opens now. Ranges are in the Markdown source
@@ -371,20 +371,20 @@ export default class History extends View {
   aiView(t) {
     const ai = this.ai, m = ai?.model ?? aiModel();
     // The model in use; a click opens its pick ("History AI" in the AI models window of the wb-ai mod).
-    const modelLine = div().id("ai-model").px(4).text_size(10).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+    const modelLine = div().id("ai-model").px(4).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
       .tooltip("Pick the model for History AI (wb-ai mod)").on_click(() => openAiSettings())
       .child(`${m.name} · ${describe(m)} ⚙`);
     if (!ai) return v_flex().gap(4).child(modelLine).child(div().p(8).text_color(t.dim).child("Ask about past sessions in your own words and press Enter. "
       + "The model searches the history (full text and SQL over the index) and answers with the sessions it used."));
     return v_flex().gap(6)
-      .child(div().px(4).pt(2).text_size(11).text_color(t.muted).child(ai.q))
+      .child(div().px(4).pt(2).text_size(12).text_color(t.muted).child(ai.q))
       .child(modelLine)
       .when(ai.loading && !ai.answer, (e) => e.child(h_flex().p(8).gap(6).items_center().text_color(t.dim)
         .child(svg("mods/history/icons/refresh.svg").size(12).spin(900)).child(`${m.name} is searching the history…`)))
       .when(Boolean(ai.error), (e) => e.child(div().p(8).text_color(t.ansi1).child(ai.error)))
-      .when(Boolean(ai.answer), (e) => e.child(div().p(8).rounded(8).bg(t.raised).border_1().border_color(t.border)
+      .when(Boolean(ai.answer), (e) => e.child(div().p(8).rounded(8).bg(t.raised).border_1().border_color(t.border).text_size(this.md.size)
         .child(TextView.markdown(`ai-answer-${this.aiSeq}`, ai.answer).selectable(true))))
-      .when(ai.cost != null, (e) => e.child(div().px(4).text_size(10).text_color(t.dim)
+      .when(ai.cost != null, (e) => e.child(div().px(4).text_size(11).text_color(t.dim)
         .child([`${ai.turns} turns`, `$${Number(ai.cost).toFixed(2)}`, ai.loading ? "loading sessions…" : null].filter(Boolean).join(" · "))))
       .children(ai.sessions.map((s) => this.row(s, t)));
   }
@@ -451,12 +451,12 @@ export default class History extends View {
           .child(div().flex_none().text_color(t.muted).child(agentIcon(s.agent, 14)))
           .child(div().flex_1().min_w(0).truncate().child(s.title || "(untitled)")))
         // At most two lines of the snippet: gpui has no line_clamp, so cap the height.
-        .when(Boolean(snippet), (e) => e.child(div().text_size(11).text_color(t.muted).max_h(31).overflow_hidden().child(snippet)))
-        .child(div().text_size(10).text_color(t.dim).truncate()
+        .when(Boolean(snippet), (e) => e.child(div().text_size(12).text_color(t.muted).max_h(34).overflow_hidden().child(snippet)))
+        .child(div().text_size(11).text_color(t.dim).truncate()
           // The project is the panel's own (shown above the list), so only what differs per session.
           .child([s.branch, `${s.user_count}↔${s.assistant_count}`, s.hits ? `${s.hits} hits` : null].filter(Boolean).join(" · "))))
       .child(v_flex().flex_none().gap(2).items_end()
-        .child(div().text_size(10).text_color(t.dim).tooltip(day(s.updated_at, true)).child(ago(s.updated_at)))
+        .child(div().text_size(11).text_color(t.dim).tooltip(day(s.updated_at, true)).child(ago(s.updated_at)))
         .child(this.star(s, t, `star-${s.key}`)));
   }
 
@@ -467,7 +467,7 @@ export default class History extends View {
       const text = m.text.trim();
       return v_flex().flex_none().gap(4).p(8).rounded(8)
         .bg(user ? t.raised : t.background).border_1().border_color(t.border)
-        .child(h_flex().gap(6).text_size(10)
+        .child(h_flex().gap(6).text_size(11)
           .child(div().font_semibold().text_color(user ? t.accent : t.muted).child(user ? "USER" : s.agent.toUpperCase()))
           .when(Boolean(m.ts), (e) => e.child(div().text_color(t.dim).child(day(m.ts, true)))))
         // Only ⌘-click opens a link: the first message sits where the clicked row was, and a missed click
@@ -488,12 +488,12 @@ export default class History extends View {
         .child(h_flex().gap(4).items_center()
           .child(this.star(s, t, "star-open"))
           .child(div().flex_1().min_w(0).font_semibold().text_size(13).child(s.title || "(untitled)")))
-        .child(div().text_size(10).text_color(t.dim).child(`${s.agent} · ${s.cwd ?? ""}${s.branch ? ` · ${s.branch}` : ""} · ${day(s.updated_at)}`)))
+        .child(div().text_size(11).text_color(t.dim).child(`${s.agent} · ${s.cwd ?? ""}${s.branch ? ` · ${s.branch}` : ""} · ${day(s.updated_at)}`)))
       .when(this.open.loading, (e) => e.child(div().p(8).text_color(t.dim).child("Loading…")))
       .when(Boolean(this.open.error), (e) => e.child(div().p(8).text_color(t.ansi1).child(this.open.error)))
       .children(list.slice(0, shown).map(message))
       .when(list.length > shown, (e) => e.child(div().id("more").h(28).flex().items_center().justify_center().rounded(7).cursor_pointer()
-        .bg(t.raised).hover((st) => st.bg(t.hover)).text_size(12)
+        .bg(t.raised).hover((st) => st.bg(t.hover)).text_size(13)
         .on_click((_e, cx) => { this.open.shown += PAGE; cx.notify(); })
         .child(`Show more (${list.length - shown} left)`)));
   }
@@ -513,7 +513,7 @@ export default class History extends View {
   }
 
   button(t, id, label, primary, onClick) {
-    return div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(7).cursor_pointer().text_size(12)
+    return div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(7).cursor_pointer().text_size(13)
       .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground).hover((s) => s.opacity(0.9)).on_click(onClick).child(label);
   }
 
@@ -528,7 +528,7 @@ export default class History extends View {
       .child(h_flex().gap(6)
         .child(button("open-repo", "Open repository", true, () => exec("open", [REPO])))
         .child(button("copy-install", "Copy command", false, (_e, cx) => cx.write_to_clipboard(INSTALL))))
-      .child(div().text_size(11).text_color(t.dim).child("Then press the refresh button above to look for human-history again."));
+      .child(div().text_size(12).text_color(t.dim).child("Then press the refresh button above to look for human-history again."));
   }
 
   render(cx) {
@@ -549,13 +549,13 @@ export default class History extends View {
       : !this.results.length ? (this.loading ? "Loading…" : "No sessions found") : null);
     // props().embedded: a block inside another mod's dialog (jira's Start session), so no frame of its own, only a top rule.
     const embedded = Boolean(props()?.embedded);
-    return v_flex().id("history").size_full().min_h(0).overflow_hidden().bg(t.background).border_color(t.border).text_color(t.foreground).text_size(12)
+    return v_flex().id("history").size_full().min_h(0).overflow_hidden().bg(t.background).border_color(t.border).text_color(t.foreground).text_size(13)
       .when(embedded, (e) => e.border_t(1)).when(!embedded, (e) => e.rounded(10).border_1())
       .on_mouse_up("left", (_e, cx) => this.voice.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
         .when(Boolean(open), (e) => e.child(iconButton("back", "back", "Back to results", (_e, cx) => { this.open = null; this.md.reset(); cx.notify(); })))
         .child(div().font_semibold().text_size(13).child("History"))
-        .when(!open, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(aiMode ? this.ai?.sessions.length ?? 0 : this.results.length))))
+        .when(!open, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(String(aiMode ? this.ai?.sessions.length ?? 0 : this.results.length))))
         .child(div().flex_1())
         .when(Boolean(open), (e) => e
           .child(iconButton("copy-id", "copy", "Copy the session id", (_e, cx) => cx.write_to_clipboard(open.session.session_id)))
@@ -567,7 +567,7 @@ export default class History extends View {
       .when(!open, (e) => e.child(h_flex().flex_none().px(8).pt(8).gap(6).items_center()
         .child(div().id("search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Input.new(aiMode ? this.question : this.search).h_full().text_size(12).text_color(t.foreground)))
+          .child(Input.new(aiMode ? this.question : this.search).h_full().text_size(13).text_color(t.foreground)))
         .child(this.voice.button(t))
         .child(iconSegment("scope", [
           ["both", "messages", "Search prompts and answers"],
@@ -575,7 +575,7 @@ export default class History extends View {
           ["ai", "sparkles", "Ask Claude about past sessions (Enter sends the question)"]]))))
       // While the mic works, its state replaces the project line: how to finish, or that recognition runs.
       .when(!open && Boolean(this.voice.state), (e) => e.child(this.voice.status(t)))
-      .when(!open && !this.voice.state && Boolean(this.where), (e) => e.child(div().flex_none().px(10).pt(6).truncate().text_size(11).text_color(t.dim)
+      .when(!open && !this.voice.state && Boolean(this.where), (e) => e.child(div().flex_none().px(10).pt(6).truncate().text_size(12).text_color(t.dim)
         .child(this.where.replace(/^\/Users\/[^/]+/, "~"))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id(open ? `session-${open.session.key}` : "results").absolute().inset_0().overflow_y_scroll().p(6).gap(2)

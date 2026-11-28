@@ -206,7 +206,7 @@ export default class Prs extends View {
     this.starting = new Set(); // PR urls whose worktree is being made
     this.agents = new Map(); // machine -> { argv, name } (see loadAgents)
     // GitHub-like Markdown of descriptions and comments; a repo-relative link opens the file on GitHub.
-    this.md = new Markdown({ mod: "prs", size: 13, relative: (path, _anchor, cx) => {
+    this.md = new Markdown({ mod: "prs", relative: (path, _anchor, cx) => {
       const repo = this.detailPr?.url.split("/pull/")[0];
       if (repo) cx.open_url(`${repo}/blob/HEAD/${path.replace(/^(\.?\/)+/, "")}`);
     } });
@@ -525,17 +525,17 @@ export default class Prs extends View {
   createView(t, cx) {
     const cr = this.cr, title = this.crTitle.value().trim();
     const ready = Boolean(title && cr.root && !cr.loading && !cr.error && !cr.existing && !cr.creating && !cr.generating);
-    const btn = (id, label, act, { primary = false, enabled = true } = {}) => div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(6).border_1().text_size(12)
+    const btn = (id, label, act, { primary = false, enabled = true } = {}) => div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(6).border_1().text_size(13)
       .border_color(primary && enabled ? t.accent : t.border).text_color(!enabled ? t.dim : primary ? t.accent : t.foreground)
       .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover))).on_click((_e, cx) => { if (enabled) act(cx); }).child(label);
-    const field = (label, child) => v_flex().gap(4).child(div().text_size(11).text_color(t.dim).child(label)).child(child);
+    const field = (label, child) => v_flex().gap(4).child(div().text_size(12).text_color(t.dim).child(label)).child(child);
     const box = (state, h) => div().h(h).flex_none().px(10).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().w_full().text_size(12).text_color(t.foreground));
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().w_full().text_size(13).text_color(t.foreground));
     const model = modelFor("mr", cr.pk);
     return v_flex().id("pr-create").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(44).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("New pull request"))
-        .when(Boolean(cr.branch), (e) => e.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(`${cr.branch} → ${this.crBase.value().trim() || cr.base}`)))
+        .when(Boolean(cr.branch), (e) => e.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(`${cr.branch} → ${this.crBase.value().trim() || cr.base}`)))
         .child(div().flex_1())
         .child(div().id("cr-close").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props()?.overlay)).child("✕")))
@@ -548,15 +548,15 @@ export default class Prs extends View {
         .when(Boolean(cr.root && !cr.error), (e) => e
           .child(field("Title", box(this.crTitle, 32)))
           .child(field("Base branch", box(this.crBase, 32)))
-          .when(cr.commits.length > 0, (e2) => e2.child(field(`Commits (${cr.commits.length})`, v_flex().gap(2).text_size(11.5).text_color(t.muted)
+          .when(cr.commits.length > 0, (e2) => e2.child(field(`Commits (${cr.commits.length})`, v_flex().gap(2).text_size(12.5).text_color(t.muted)
             .children(cr.commits.slice(0, 6).map((s) => div().truncate().child(`· ${s}`)))
             .when(cr.commits.length > 6, (e3) => e3.child(div().text_color(t.dim).child(`… and ${cr.commits.length - 6} more`))))))
           .child(field("Description (the AI writes the title above too)", v_flex().gap(6)
             .child(h_flex().gap(8).items_center()
               .child(btn("cr-gen", cr.generating ? "Generating…" : "✦ Generate title and description", (cx) => this.crGenerate(cx), { primary: true, enabled: !cr.generating && !cr.creating }))
-              .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(describe(model)))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(describe(model)))
               .child(h_flex().flex_none().rounded(6).border_1().border_color(t.border).overflow_hidden()
-                .children([["write", "Write", false], ["preview", "Preview", true]].map(([id, label, v]) => div().id(`cr-${id}`).h(26).px(10).flex().items_center().cursor_pointer().text_size(12)
+                .children([["write", "Write", false], ["preview", "Preview", true]].map(([id, label, v]) => div().id(`cr-${id}`).h(26).px(10).flex().items_center().cursor_pointer().text_size(13)
                   .bg(cr.preview === v ? t.selected : t.background).text_color(cr.preview === v ? t.foreground : t.muted)
                   .when(cr.preview !== v, (e) => e.hover((s) => s.bg(t.hover)))
                   .on_click((_e, cx) => { if (cr.preview !== v) { cr.preview = v; cr.rev++; if (v) this.md.prefetch([this.crBody.value()], cx); cx.notify(); } }).child(label))))
@@ -567,14 +567,14 @@ export default class Prs extends View {
               ? v_flex().id("cr-preview").h(240).flex_none().px(12).py(8).rounded(7).border_1().border_color(t.border).bg(t.background).overflow_y_scrollbar()
                 .child(this.crBody.value().trim() ? this.md.element(`cr-md-${cr.rev}`, this.crBody.value(), t, cx) : div().text_color(t.dim).child("Nothing to preview yet"))
               : div().id("cr-desc").h(240).flex_none().px(10).py(8).rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
-                .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.crBody).w_full().h(224).text_size(12).text_color(t.foreground)))))
+                .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.crBody).w_full().h(224).text_size(13).text_color(t.foreground)))))
           .child(h_flex().id("cr-draft").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { cr.draft = !cr.draft; cx.notify(); })
-            .child(div().size(14).flex().items_center().justify_center().rounded(3).border_1().text_size(10).font_semibold()
+            .child(div().size(14).flex().items_center().justify_center().rounded(3).border_1().text_size(11).font_semibold()
               .border_color(cr.draft ? t.accent : t.border).bg(cr.draft ? t.accent : t.background).text_color(t.accent_foreground).child(cr.draft ? "✓" : ""))
-            .child(div().text_size(12).child("Create as draft")))
-          .when(!cr.pushed, (e2) => e2.child(div().p(10).rounded(8).bg(t.raised).text_size(11.5).text_color(t.muted)
+            .child(div().text_size(13).child("Create as draft")))
+          .when(!cr.pushed, (e2) => e2.child(div().p(10).rounded(8).bg(t.raised).text_size(12.5).text_color(t.muted)
             .child(`${cr.branch} is not on the remote yet: creating the pull request first runs git push -u origin HEAD (${cr.ahead} commit${cr.ahead === 1 ? "" : "s"}).`)))
-          .when(Boolean(cr.note), (e2) => e2.child(div().text_size(12).text_color(t.ansi1).child(cr.note)))))
+          .when(Boolean(cr.note), (e2) => e2.child(div().text_size(13).text_color(t.ansi1).child(cr.note)))))
       .child(h_flex().h(52).flex_none().px(16).gap(8).items_center().justify_end().border_t(1).border_color(t.border)
         .child(btn("cr-cancel", "Cancel", () => closeOverlay(props()?.overlay)))
         .child(btn("cr-create", cr.creating ? (cr.pushed ? "Creating…" : "Pushing…") : cr.pushed ? "Create pull request" : "Push and create pull request", (cx) => this.crCreate(cx), { primary: true, enabled: ready })));
@@ -584,21 +584,21 @@ export default class Prs extends View {
     const pr = this.detailPr, d = this.detail;
     // The repo (the popup also opens from other mods, e.g. jira, where the repo isn't on screen).
     const repo = repoOfUrl(pr.url);
-    const btn = (id, label, act) => div().id(id).h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border).text_size(12).cursor_pointer()
+    const btn = (id, label, act) => div().id(id).h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border).text_size(13).cursor_pointer()
       .text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(act).child(label);
-    const meta = (label, value) => !value ? null : h_flex().gap(8).items_center().text_size(12)
+    const meta = (label, value) => !value ? null : h_flex().gap(8).items_center().text_size(13)
       .child(div().w(80).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).truncate().child(value));
     return v_flex().id("pr-detail").size_full().min_h(0).relative().bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(44).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
-        .when(Boolean(repo), (e) => e.child(div().min_w(0).truncate().text_size(12).font_semibold().child(repo)))
-        .child(div().flex_none().text_size(12).text_color(t.dim).child(`#${pr.number}`))
-        .when(Boolean(d?.approvedBy?.length), (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.done).text_size(11).text_color(t.done).child(`✓ approved · ${d.approvedBy.length}`)))
-        .when(pr.isDraft, (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.dim).child("draft")))
+        .when(Boolean(repo), (e) => e.child(div().min_w(0).truncate().text_size(13).font_semibold().child(repo)))
+        .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${pr.number}`))
+        .when(Boolean(d?.approvedBy?.length), (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.done).text_size(12).text_color(t.done).child(`✓ approved · ${d.approvedBy.length}`)))
+        .when(pr.isDraft, (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.border).text_size(12).text_color(t.dim).child("draft")))
         .child(div().flex_1())
         // Approve: grey and inert on my own PR (GitHub refuses it), green otherwise.
         .when(Boolean(d && !d.mineApproved), (e) => {
           const own = Boolean(d.me && d.author === d.me);
-          return e.child(div().id("approve").h(26).px(10).flex().items_center().rounded(6).border_1().text_size(12)
+          return e.child(div().id("approve").h(26).px(10).flex().items_center().rounded(6).border_1().text_size(13)
             .border_color(own ? t.border : t.done).text_color(own ? t.dim : t.done)
             .tooltip(own ? "You can't approve your own pull request" : "Approve this pull request")
             .when(!own, (s) => s.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.approve(cx)))
@@ -606,14 +606,14 @@ export default class Prs extends View {
         })
         // Open is the main action: inverted (foreground fill, background text).
         .child(div().id("open").h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.foreground).bg(t.foreground)
-          .text_size(12).font_medium().text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
+          .text_size(13).font_medium().text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
           .on_click(() => exec("open", [pr.url])).child("Open"))
         .child(btn("copy", "Copy link", (_e, cx) => cx.write_to_clipboard(pr.url)))
         .child(btn("worktree", this.starting.has(pr.url) ? "Starting…" : "Start session…",(_e, cx) => this.work(pr, cx)))
         .child(div().id("close").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props()?.overlay)).child("✕")))
       .child(v_flex().id("pr-body").flex_1().min_h(0).overflow_y_scrollbar().px(16).py(14).gap(14)
-        .when(Boolean(this.approveError), (e) => e.child(div().text_size(12).text_color(t.ansi1).child(this.approveError)))
+        .when(Boolean(this.approveError), (e) => e.child(div().text_size(13).text_color(t.ansi1).child(this.approveError)))
         .when(!d, (e) => e.child(div().text_color(this.detailError ? t.ansi1 : t.dim).child(this.detailError ?? "Loading…")))
         .when(Boolean(d), (e) => e
           // Selectable, so part of the title can be copied; HTML-escaped so * _ ` stay literal.
@@ -625,20 +625,20 @@ export default class Prs extends View {
           .when(Boolean(d.copilot), (e) => e.child(div().h(1).bg(t.border)).child(this.copilotCard(d.copilot, t, cx)))
           .when(d.comments.length > 0, (e) => e
             .child(div().h(1).bg(t.border))
-            .child(div().text_size(11).font_semibold().text_color(t.dim).child(`COMMENTS · ${d.comments.length}`))
+            .child(div().text_size(12).font_semibold().text_color(t.dim).child(`COMMENTS · ${d.comments.length}`))
             .children(d.comments.map((c) => v_flex().gap(4).p(10).rounded(8).bg(t.raised)
-              .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child(c.author ?? "")).child(div().text_color(t.dim).child(when(c.at)))
+              .child(h_flex().gap(8).text_size(12).child(div().font_semibold().child(c.author ?? "")).child(div().text_color(t.dim).child(when(c.at)))
                 .when(Boolean(c.extra), (e) => e.child(div().text_color(t.muted).child(c.extra))))
               .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-c-${c.id}`, c.body, t, cx))))))
           .when(d.threads.length > 0, (e) => e
             .child(div().h(1).bg(t.border))
-            .child(div().text_size(11).font_semibold().text_color(t.dim).child(`OPEN THREADS · ${d.threads.length}`))
+            .child(div().text_size(12).font_semibold().text_color(t.dim).child(`OPEN THREADS · ${d.threads.length}`))
             .children(d.threads.map((th, i) => v_flex().gap(8).p(10).rounded(8).bg(t.raised)
-              .child(h_flex().gap(8).text_size(11).text_color(t.muted)
+              .child(h_flex().gap(8).text_size(12).text_color(t.muted)
                 .child(div().flex_1().min_w(0).truncate().child(`${th.path}${th.line ?? th.originalLine ? `:${th.line ?? th.originalLine}` : ""}`))
                 .when(th.isOutdated, (e) => e.child(div().flex_none().text_color(t.dim).child("outdated"))))
               .children((th.comments?.nodes ?? []).map((c, j) => v_flex().gap(4)
-                .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
+                .child(h_flex().gap(8).text_size(12).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
                 .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-t-${i}-${j}`, c.body, t, cx))))))))));
   }
 
@@ -648,37 +648,37 @@ export default class Prs extends View {
     const sev = { high: t.ansi1, medium: t.working, low: t.accent };
     const n = cp.issues.length;
     return v_flex().gap(10).p(12).rounded(8).border_1().border_color(t.border)
-      .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child("Copilot")).child(div().text_color(t.dim).child(`commented ${when(cp.at)}`)))
+      .child(h_flex().gap(8).text_size(12).child(div().font_semibold().child("Copilot")).child(div().text_color(t.dim).child(`commented ${when(cp.at)}`)))
       .child(div().text_size(15).font_semibold().child(cp.verdict))
       .when(Boolean(cp.summary), (e) => e.child(this.md.element(`pr-cp-sum-${this.detailPr.number}`, cp.summary, t, cx)))
-      .child(div().text_size(12).font_semibold().child(`${n} open issue${n === 1 ? "" : "s"}${cp.resolved ? ` · ${cp.resolved} resolved` : ""}`))
+      .child(div().text_size(13).font_semibold().child(`${n} open issue${n === 1 ? "" : "s"}${cp.resolved ? ` · ${cp.resolved} resolved` : ""}`))
       // Click unfolds the issue's thread (Copilot's explanation and replies); without a loaded thread it opens GitHub.
       .children(cp.issues.map((i, k) => {
         const open = this.cpOpen.has(k), th = i.thread;
         return v_flex().gap(6)
-          .child(h_flex().id(`pr-cp-i-${k}`).gap(8).items_center().text_size(12).cursor_pointer()
+          .child(h_flex().id(`pr-cp-i-${k}`).gap(8).items_center().text_size(13).cursor_pointer()
             .on_click((_e, cx) => { if (!th) return exec("open", [i.url]); open ? this.cpOpen.delete(k) : this.cpOpen.add(k); cx.notify(); })
             .child(div().flex_none().w(10).text_color(t.dim).child(th ? (open ? "▾" : "▸") : "↗"))
-            .child(div().flex_none().px(8).py(1).rounded(9).border_1().text_size(10.5).font_semibold()
+            .child(div().flex_none().px(8).py(1).rounded(9).border_1().text_size(11.5).font_semibold()
               .border_color(sev[i.severity.toLowerCase()] ?? t.border).text_color(sev[i.severity.toLowerCase()] ?? t.muted).child(i.severity))
             .child(div().flex_1().min_w(0).truncate().text_color(t.accent).hover((s) => s.underline()).child(i.title))
             .when(Boolean(i.note), (e) => e.child(div().flex_none().text_color(t.dim).child(i.note))))
           .when(open && Boolean(th), (e) => e.child(v_flex().ml(18).gap(8).p(10).rounded(8).bg(t.raised)
-            .child(h_flex().gap(8).text_size(11).text_color(t.muted)
+            .child(h_flex().gap(8).text_size(12).text_color(t.muted)
               .child(div().flex_1().min_w(0).truncate().child(`${th.path}${th.line ?? th.originalLine ? `:${th.line ?? th.originalLine}` : ""}`))
               .when(th.isOutdated, (e) => e.child(div().flex_none().text_color(t.dim).child("outdated")))
               .child(div().id(`pr-cp-gh-${k}`).flex_none().text_color(t.accent).cursor_pointer().hover((s) => s.underline())
                 .on_click(() => exec("open", [i.url])).child("Open on GitHub ↗")))
             .children((th.comments?.nodes ?? []).map((c, j) => v_flex().gap(4)
-              .child(h_flex().gap(8).text_size(11).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
+              .child(h_flex().gap(8).text_size(12).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
               .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-cp-c-${k}-${j}`, c.body, t, cx)))))));
       }))
       .when(Boolean(cp.what), (e) => e
-        .child(h_flex().id("pr-cp-what").gap(6).items_center().text_size(12).font_semibold().cursor_pointer()
+        .child(h_flex().id("pr-cp-what").gap(6).items_center().text_size(13).font_semibold().cursor_pointer()
           .on_click((_e, cx) => { this.cpWhat = !this.cpWhat; cx.notify(); })
           .child(div().w(10).text_color(t.dim).child(this.cpWhat ? "▾" : "▸")).child("What changed in this PR"))
         .when(Boolean(this.cpWhat), (e2) => e2.child(this.md.element(`pr-cp-what-${this.detailPr.number}`, cp.what, t, cx))))
-      .when(Boolean(cp.effort), (e) => e.child(div().text_size(11).text_color(t.dim).child(cp.effort)));
+      .when(Boolean(cp.effort), (e) => e.child(div().text_size(12).text_color(t.dim).child(cp.effort)));
   }
 
   row(pr, t) {
@@ -705,7 +705,7 @@ export default class Prs extends View {
           .child(div().size(7).rounded(4).bg(dot ?? t.border)))
         // Copilot badge "C": filled red = open High/Medium threads; filled blue = only Low ones open;
         // filled green = reviewed, none open; yellow spinner = reviewing (requested); faint = not run yet.
-        .child(div().id(`cp-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(10).font_semibold()
+        .child(div().id(`cp-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(11).font_semibold()
           .border_color(fill ?? (level === "asked" ? t.working : t.border)).bg(fill ?? t.background)
           .text_color(fill ? t.background : level === "asked" ? t.working : t.dim)
           .tooltip(cpTip).child(level === "asked" ? svg("mods/prs/spinner.svg").size(11).text_color(t.working).spin(900) : "C"))
@@ -732,7 +732,7 @@ export default class Prs extends View {
         // Draft: a purple "draft pull request" icon (theme's ansi5, a colour no other mark here uses).
         .when(pr.isDraft, (e) => e.child(div().id(`draft-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().tooltip("Draft: not ready for review")
           .child(svg("mods/prs/draft.svg").size(14).text_color(t.ansi5)))))
-      .child(h_flex().pl(13).gap(6).text_size(10).text_color(t.dim)
+      .child(h_flex().pl(13).gap(6).text_size(11).text_color(t.dim)
         .child(div().min_w(0).truncate().child(pr.headRefName))
         // Target branch: "→ base", kept short; the head branch truncates first.
         .when(Boolean(pr.baseRefName), (e) => e.child(div().id(`base-${pr.number}`).flex_none().max_w(110).truncate().text_color(t.muted)
@@ -749,7 +749,7 @@ export default class Prs extends View {
     if (!mine.length || !rest.length) return shown.map((pr) => this.row(pr, t));
     rest.sort((a, b) => Number(Boolean(b.needMe)) - Number(Boolean(a.needMe)));
     const head = (id, label, n) => h_flex().id(id).flex_none().px(8).pt(id === "g-mine" ? 2 : 10).pb(2).gap(6).items_center()
-      .text_size(10).font_semibold().text_color(t.muted).child(label).child(div().text_color(t.dim).child(String(n)));
+      .text_size(11).font_semibold().text_color(t.muted).child(label).child(div().text_color(t.dim).child(String(n)));
     return [head("g-mine", "Mine", mine.length), ...mine.map((pr) => this.row(pr, t)),
       head("g-rest", "Others", rest.length), ...rest.map((pr) => this.row(pr, t))];
   }
@@ -768,14 +768,14 @@ export default class Prs extends View {
       .on_click((_e, cx) => this.poll(cx, true))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.toggleAuto(cx); })
       .child(svg("mods/prs/refresh.svg").size(14).when(this.loading, (s) => s.spin(900)));
-    return v_flex().id("prs").size_full().min_h(0).relative().rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(12)
+    return v_flex().id("prs").size_full().min_h(0).relative().rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13).child("Pull requests"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(q ? `${shown.length}/${this.prs.length}` : String(this.prs.length)))
-        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(this.repo))
+        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(q ? `${shown.length}/${this.prs.length}` : String(this.prs.length)))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.repo))
         .child(h_flex().flex_none().h(24).p(2).gap(2).items_center().rounded(6).border_1().border_color(t.border)
           .children([["mine", "Mine", false, "Pull requests I opened and those waiting for my review"], ["all", "All", true, "Every open pull request of the repo"]].map(([id, label, all, tip]) =>
-            div().id(`show-${id}`).h_full().px(6).flex().items_center().rounded(4).text_size(10).cursor_pointer().tooltip(tip)
+            div().id(`show-${id}`).h_full().px(6).flex().items_center().rounded(4).text_size(11).cursor_pointer().tooltip(tip)
               .bg(this.all === all ? t.hover : t.background).text_color(this.all === all ? t.foreground : t.muted)
               .on_click((_e, cx) => this.setAll(all, cx)).child(label))))
         .child(div().id("new-pr").size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
@@ -785,7 +785,7 @@ export default class Prs extends View {
         .child(refresh))
       .when(Boolean(this.prs.length), (e) => e.child(div().flex_none().px(8).pt(8)
         .child(div().id("search").h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
-          .child(Input.new(this.search).h_full().w_full().text_size(12).text_color(t.foreground)))))
+          .child(Input.new(this.search).h_full().w_full().text_size(13).text_color(t.foreground)))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("prs-list").absolute().inset_0().overflow_y_scroll().p(6).gap(1)
           .when(Boolean(empty), (e) => e.child(div().p(8).text_color(this.error ? t.ansi1 : t.dim).child(empty)))

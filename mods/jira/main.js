@@ -278,9 +278,9 @@ const choiceCard = (t, id, on, title, about, pick) => h_flex().id(id).flex_1().m
   .child(div().mt(2).size(14).flex_none().flex().items_center().justify_center().rounded(7).border_1().border_color(on ? t.accent : t.muted)
     .child(div().size(6).rounded(3).bg(on ? t.accent : t.background)))
   .child(v_flex().flex_1().min_w(0).gap(2)
-    .child(div().text_size(12).font_semibold().child(title))
-    .child(div().text_size(11).text_color(t.dim).truncate().child(about)));
-const dialogButton = (t, id, label, primary, onClick) => div().id(id).h(28).px(14).flex().items_center().justify_center().rounded(7).text_size(12)
+    .child(div().text_size(13).font_semibold().child(title))
+    .child(div().text_size(12).text_color(t.dim).truncate().child(about)));
+const dialogButton = (t, id, label, primary, onClick) => div().id(id).h(28).px(14).flex().items_center().justify_center().rounded(7).text_size(13)
   .cursor_pointer().bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground).hover((s) => s.opacity(0.9)).on_click(onClick).child(label);
 
 // A saved JSON list of strings, or [] (missing or broken).
@@ -674,13 +674,13 @@ export default class Jira extends View {
 
   field(id, label, state, t) {
     return v_flex().gap(3)
-      .child(div().text_size(10).text_color(t.dim).child(label))
+      .child(div().text_size(11).text_color(t.dim).child(label))
       .child(div().id(id).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().text_size(12).text_color(t.foreground)));
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().text_size(13).text_color(t.foreground)));
   }
 
   formView(t) {
-    const button = (id, label, primary, onClick) => div().id(id).h(28).px(12).flex().flex_1().items_center().justify_center().rounded(7).cursor_pointer().text_size(12)
+    const button = (id, label, primary, onClick) => div().id(id).h(28).px(12).flex().flex_1().items_center().justify_center().rounded(7).cursor_pointer().text_size(13)
       .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground).hover((s) => s.opacity(0.9)).on_click(onClick).child(label);
     return v_flex().p(8).gap(8).text_color(t.muted)
       .child(div().text_color(t.foreground).font_semibold().child(this.setup ? "Connect Jira" : "Jira settings"))
@@ -693,8 +693,8 @@ export default class Jira extends View {
         .child(button("save", this.saving ? "Checking…" : "Save", true, (_e, cx) => this.save(cx))))
       .when(this.editing, (e) => e.child(button("cancel", "Cancel", false, (_e, cx) => { this.editing = false; cx.notify(); })))
       .when(this.editing, (e) => e.child(this.agentPicker(t)))
-      .when(Boolean(this.formError), (e) => e.child(div().text_size(11).text_color(t.ansi1).child(this.formError)))
-      .child(div().text_size(10).text_color(t.dim).child("Checked against Jira before saving. The token goes to the macOS Keychain (herdr-jira); a token with scopes needs read:jira-work and read:jira-user."));
+      .when(Boolean(this.formError), (e) => e.child(div().text_size(12).text_color(t.ansi1).child(this.formError)))
+      .child(div().text_size(11).text_color(t.dim).child("Checked against Jira before saving. The token goes to the macOS Keychain (herdr-jira); a token with scopes needs read:jira-work and read:jira-user."));
   }
 
   url(key) { return `${this.settings().site}/browse/${key}`; }
@@ -702,20 +702,20 @@ export default class Jira extends View {
   // A row of one-click choices ({ key, name }), the picked one outlined; `pick(option, cx)` saves it.
   pills(t, id, options, cur, pick) {
     return h_flex().gap(6).flex_wrap().children(options.map((o) => div().id(`${id}-${o.key}`).h(24).px(10).flex().items_center().rounded(6).border_1()
-      .text_size(12).cursor_pointer().border_color(o.key === cur ? t.accent : t.border).text_color(o.key === cur ? t.accent : t.foreground)
+      .text_size(13).cursor_pointer().border_color(o.key === cur ? t.accent : t.border).text_color(o.key === cur ? t.accent : t.foreground)
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { pick(o, cx); cx.notify(); }).child(o.name)));
   }
 
   labeled(label, child, t) {
-    return v_flex().gap(4).child(div().text_size(10).text_color(t.dim).child(label)).child(child);
+    return v_flex().gap(4).child(div().text_size(11).text_color(t.dim).child(label)).child(child);
   }
 
   // The agent for task sessions, one click to pick (saved at once, apart from Save): the installed ones of knownAgents().
   agentPicker(t) {
-    return this.labeled("Agent for task sessions", this.agents === null ? div().text_size(11).text_color(t.dim).child("Checking installed agents…")
+    return this.labeled("Agent for task sessions", this.agents === null ? div().text_size(12).text_color(t.dim).child("Checking installed agents…")
       : this.agents.length ? this.pills(t, "agent", this.agents, this.settings().agent ?? "claude",
         (a) => setShared(SETTINGS, { ...this.settings(), agent: a.key, agentName: a.name }))
-      : div().text_size(11).text_color(this.agentsError ? t.ansi1 : t.dim).child(this.agentsError ?? "No installed agents found"), t);
+      : div().text_size(12).text_color(this.agentsError ? t.ansi1 : t.dim).child(this.agentsError ?? "No installed agents found"), t);
   }
 
   // The focused folder and the machine of the active space: where a session for an issue starts and whose repo's PRs show.
@@ -920,8 +920,8 @@ export default class Jira extends View {
     const st = this.st, cur = this.stRepos.find((r) => r.key === st.repo);
     const close = (cx) => { this.stRepoOpen = false; this.stRepoClosedAt = Date.now(); cx.notify(); };
     const line = (r) => h_flex().flex_1().min_w(0).gap(8).items_center()
-      .child(div().flex_none().text_size(12).child(r?.label ?? "Pick a repository"))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(r ? tilde(r.folder) : ""));
+      .child(div().flex_none().text_size(13).child(r?.label ?? "Pick a repository"))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(r ? tilde(r.folder) : ""));
     const trigger = h_flex().id("st-repo").w_full().h(30).px(10).gap(8).items_center().rounded(7).border_1().cursor_pointer()
       .border_color(this.stRepoOpen ? t.accent : t.border).bg(t.background).hover((s) => s.border_color(t.accent))
       .on_click((_e, cx) => {
@@ -956,12 +956,12 @@ export default class Jira extends View {
     const sessions = st.sessions;
     // A past session's line: agent, age, branch, folder.
     const sessAbout = (s) => [s.agent, s.updated_at ? daysAgo(s.updated_at) : "", s.branch, tilde(s.cwd)].filter(Boolean).join(" · ");
-    const section = (label) => div().text_size(10).font_semibold().text_color(t.dim).child(label.toUpperCase());
-    return v_flex().id("start").size_full().bg(t.background).text_color(t.foreground).text_size(12)
+    const section = (label) => div().text_size(11).font_semibold().text_color(t.dim).child(label.toUpperCase());
+    return v_flex().id("start").size_full().bg(t.background).text_color(t.foreground).text_size(13)
       .child(v_flex().flex_none().px(16).pt(14).pb(12).gap(4).border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(14).child(`Start ${agentName} session`))
         .child(h_flex().gap(6).items_center().min_w(0)
-          .child(div().flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(st.key))
+          .child(div().flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(st.key))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(st.summary))))
       .child(v_flex().id("start-body").flex_1().min_h(0).overflow_y_scroll().px(16).py(12).gap(12)
         // The repo picker, a dropdown: shown when the spaces have more than one repo.
@@ -982,12 +982,12 @@ export default class Jira extends View {
         // The session: a new one (first, picked) or one of the issue's past sessions to resume, best first, one card each.
         .child(div().h(1).bg(t.border))
         .child(section("Session: the conversation the agent starts with"))
-        .child(sessions === undefined ? div().text_size(11).text_color(t.dim).child("Looking for past sessions…")
+        .child(sessions === undefined ? div().text_size(12).text_color(t.dim).child("Looking for past sessions…")
           : v_flex().gap(6)
             .child(choice("sess-new", st.pick === -1, `New ${agentName} session`,
               sessions.length ? "Without the past context" : "No past session mentions this issue", () => { st.pick = -1; }))
             .children(sessions.map((s, i) => choice(`sess-${i}`, st.pick === i, s.title || s.session_id, sessAbout(s), () => { st.pick = i; }))))
-        .when(Boolean(st.error), (e) => e.child(div().text_size(11).text_color(t.ansi1).child(st.error))))
+        .when(Boolean(st.error), (e) => e.child(div().text_size(12).text_color(t.ansi1).child(st.error))))
       .child(h_flex().flex_none().px(16).py(12).gap(8).justify_end().border_t(1).border_color(t.border)
         .child(button("st-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
         .child(button("st-start", st.busy ? "Starting…" : st.pick >= 0 ? "Resume" : "Start", true, (_e, cx) => this.start(cx))));
@@ -995,7 +995,7 @@ export default class Jira extends View {
 
   menuView(t) {
     const { key, x, y } = this.menu, w = 200;
-    const item = (id, label, action) => div().id(id).h(26).px(10).flex().items_center().rounded(5).cursor_pointer().text_size(12)
+    const item = (id, label, action) => div().id(id).h(26).px(10).flex().items_center().rounded(5).cursor_pointer().text_size(13)
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.menu = null; action(cx); cx.notify(); }).child(label);
     return v_flex().id("issue-menu").absolute().top(y).left(Math.max(4, Math.min(x, (this.width ?? w) - w - 4))).w(w).p(4).gap(1)
       .rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
@@ -1020,8 +1020,8 @@ export default class Jira extends View {
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { toggle(cx); this.saveFilters(); cx.notify(); })
       .child(box(on))
       .child(div().flex_1().min_w(0).truncate().text_color(color).child(label))
-      .when(count !== null, (e) => e.child(div().flex_none().text_size(10).text_color(t.dim).child(String(count))));
-    const title = (text) => div().px(8).pt(6).pb(2).text_size(10).font_semibold().text_color(t.dim).child(text);
+      .when(count !== null, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(String(count))));
+    const title = (text) => div().px(8).pt(6).pb(2).text_size(11).font_semibold().text_color(t.dim).child(text);
     const catColor = (cat) => cat === "indeterminate" ? t.working : cat === "done" ? t.done : t.foreground;
     const s = this.settings(), sort = s.sort === "created" ? "created" : "updated", backlogOn = s.backlog !== false;
     const set = (patch) => setShared(SETTINGS, { ...this.settings(), ...patch });
@@ -1043,7 +1043,7 @@ export default class Jira extends View {
       .child(title("SPRINT"))
       .child(row("filter-current", this.current, "Current sprint only", t.foreground, null, () => { this.current = !this.current; }))
       .child(title("STATUS"))
-      .when(!statuses.length, (e) => e.child(div().px(8).py(4).text_size(11).text_color(t.dim).child("No issues loaded yet")))
+      .when(!statuses.length, (e) => e.child(div().px(8).py(4).text_size(12).text_color(t.dim).child("No issues loaded yet")))
       .children(statuses.map((s, i) => row(`filter-status-${i}`, this.statuses.has(s.name), s.name, catColor(s.cat), s.count,
         () => { this.statuses.has(s.name) ? this.statuses.delete(s.name) : this.statuses.add(s.name); })))
       .when(this.current || this.statuses.size > 0, (e) => e
@@ -1055,7 +1055,7 @@ export default class Jira extends View {
   }
 
   groupHeader(name, count, t) {
-    return h_flex().h(24).flex_none().px(8).pt(6).gap(6).items_center().justify_center().text_size(10)
+    return h_flex().h(24).flex_none().px(8).pt(6).gap(6).items_center().justify_center().text_size(11)
       .child(div().min_w(0).truncate().font_bold().text_color(t.foreground).child(name.toUpperCase()))
       .child(div().text_color(t.dim).child(String(count)));
   }
@@ -1104,7 +1104,7 @@ export default class Jira extends View {
             .tooltip(`${prs.length === 1 ? "1 pull request" : `${prs.length} pull requests`}: ${prs.map((p) => `#${p.number}`).join(", ")}\nClick to ${open ? "hide" : "show"}`)
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (!this.prOpen.delete(issue.key)) this.prOpen.add(issue.key); cx.notify(); })
             .child(svg("mods/jira/pr.svg").size(14))
-            .when(prs.length > 1, (e) => e.child(div().text_size(11).font_semibold().child(String(prs.length))))))
+            .when(prs.length > 1, (e) => e.child(div().text_size(12).font_semibold().child(String(prs.length))))))
           // Start a Claude session for this task; the press stops here, so the row doesn't open Jira.
           .child(div().id(`session-${section}-${issue.key}`).flex_none().size(18).flex().items_center().justify_center().rounded(4)
             .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Go to the agent on ${issue.key} in any space; else start or resume a session (asks where)`)
@@ -1132,11 +1132,11 @@ export default class Jira extends View {
     // reviewed, none open; yellow spinner = reviewing (requested); faint = not run yet.
     const { level } = pr.copilot ?? { level: "", open: 0 }, cpTip = copilotTip(pr.copilot ?? { level: "", open: 0 });
     const fill = { high: t.ansi1, low: t.accent, ok: t.done }[level];
-    return h_flex().id(`pr-${id}-${pr.number}`).mx(6).mt(1).px(2).py(1).gap(6).items_center().rounded(4).text_size(12).text_color(t.dim)
+    return h_flex().id(`pr-${id}-${pr.number}`).mx(6).mt(1).px(2).py(1).gap(6).items_center().rounded(4).text_size(13).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.openPr(pr); })
       .child(div().size(9).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(dot)))
-      .child(div().id(`cp-${id}-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(10).font_semibold()
+      .child(div().id(`cp-${id}-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(11).font_semibold()
         .border_color(fill ?? (level === "asked" ? t.working : t.border)).bg(fill ?? t.background)
         .text_color(fill ? t.background : level === "asked" ? t.working : t.dim)
         .tooltip(cpTip).child(level === "asked" ? svg("mods/jira/spinner.svg").size(11).text_color(t.working).spin(900) : "C"))
@@ -1200,7 +1200,7 @@ export default class Jira extends View {
       : [this.current ? "Current sprint only" : null, picked.size ? `Status: ${[...picked].join(", ")}` : null].filter(Boolean).join("\n");
     const iconButton = (id, icon, tip, onClick, spin = false) => div().id(id).size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
       .text_color(t.muted).hover((s) => s.bg(t.hover)).tooltip(tip).on_click(onClick).child(svg(icon).size(14).when(spin, (s) => s.spin(900)));
-    return v_flex().id("jira").size_full().min_h(0).relative().rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(12)
+    return v_flex().id("jira").size_full().min_h(0).relative().rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       // Redraw only when the width really changed: a notify on every report could redraw forever.
       .on_size_change((size, cx) => { if (size.width !== this.width) { this.width = size.width; cx.notify(); } })
       .on_mouse_up("left", (_e, cx) => this.voice.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
@@ -1212,7 +1212,7 @@ export default class Jira extends View {
       })
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13).child("Jira"))
-        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${this.count} open`))
+        .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(`${this.count} open`))
         .child(div().flex_1())
         .when(!this.setup, (e) => e.child(iconButton("settings", "mods/jira/settings.svg", "Settings", (_e, cx) => this.openSettings(cx))))
         // Right-click switches auto-sync; the icon is in the accent colour while it is on.
@@ -1222,7 +1222,7 @@ export default class Jira extends View {
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!this.setup) this.toggleAuto(cx); })))
       .when(!form, (e) => e.child(h_flex().flex_none().px(8).pt(8).gap(6).items_center()
         .child(div().id("search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).h_full().text_size(12).text_color(t.foreground)))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).h_full().text_size(13).text_color(t.foreground)))
         .child(this.voice.button(t))
         // Opens the filter popover; filled while a filter is on, with the number of filters.
         .child(h_flex().id("filter").flex_none().h(28).min_w(28).px(7).gap(4).items_center().justify_center().rounded(7).border_1().cursor_pointer()
@@ -1235,7 +1235,7 @@ export default class Jira extends View {
             this.filterOpen = !this.filterOpen; this.menu = null; cx.notify();
           })
           .child(svg("mods/jira/filter.svg").size(14))
-          .when(filtered, (e) => e.child(div().text_size(10).child(String((this.current ? 1 : 0) + picked.size)))))))
+          .when(filtered, (e) => e.child(div().text_size(11).child(String((this.current ? 1 : 0) + picked.size)))))))
       .when(!form && Boolean(this.voice.state), (e) => e.child(this.voice.status(t)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("jira-list").absolute().inset_0().overflow_y_scroll().p(6).gap(1)
