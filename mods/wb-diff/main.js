@@ -201,6 +201,9 @@ export default class DiffView extends View {
     this.viewW = 1200; this.cols = 100; this.geoCache = null;
     this.leftW = 300; this.rightW = 300; this.uniW = 300; this.error = null; this.loading = false;
     this.gen = 0; this.loadedKey = null; this.loadingKey = null; this.target = null;
+    // Mouse back / forward: the requests shown before. changes-copy.nav ({ space, dir, ts }) is the same from the
+    // Changes panel (contract: written by changes-copy; optional).
+    this.back = []; this.fwd = []; this.navApplied = shared("changes-copy.nav")?.ts ?? 0;
     // A tab opened with its own file must not be overwritten by an older request still sitting in shared state.
     this.applied = Math.max(this.req?.ts ?? 0, props()?.path ? shared("wb.diff.request")?.ts ?? 0 : 0); this.thumbDrag = null;
     this.sel = null; this.selecting = false;
@@ -227,11 +230,48 @@ export default class DiffView extends View {
     const req = shared("wb.diff.request");
     // Requests are per space: another space's Changes panel doesn't swap this tab's file.
     if (!req || req.ts === this.applied || (req.space && req.space !== this.space)) return;
-    this.applied = req.ts; this.req = req;
+    this.applied = req.ts;
+    if (this.req && this.req.path !== req.path) { this.back.push(this.here()); if (this.back.length > 20) this.back.shift(); this.fwd = []; }
+    this.req = req;
     const key = keyOf(req, this.mode);
     if (key === this.loadingKey) { this.target = req.path; return; }
     if (key === this.loadedKey) { this.unfold(req.path); this.scrollToFile(req.path); return; }
     cx.timer.after(0, (acx) => this.load(req, acx));
+  }
+
+  here() { return { req: this.req, top: this.scrollY }; }
+
+  pickNav(cx) {
+    const nav = shared("changes-copy.nav");
+    if (!nav || nav.ts <= this.navApplied || nav.space !== this.space) return;
+    this.navApplied = nav.ts;
+    cx.timer.after(0, (acx) => this.step(nav.dir, acx));
+  }
+
+  // dir -1: back, 1: forward. The same files as shown: the exact place; else they load again, at that file.
+  step(dir, cx) {
+    const [from, to] = dir < 0 ? [this.back, this.fwd] : [this.fwd, this.back];
+    const prev = from.pop();
+    // Back with nowhere left to return to closes the diff.
+    if (!prev && dir < 0) return this.closeViewer();
+    if (!prev || !this.req) return;
+    to.push(this.here());
+    this.req = prev.req;
+    const key = keyOf(prev.req, this.mode);
+    if (key === this.loadedKey && !this.loading) { this.unfold(prev.req.path); this.scrollY = prev.top; }
+    else this.load(prev.req, cx);
+    const tab = this.shownTab();
+    if (tab) run("tab.rename", { id: tab, name: prev.req.path.split("/").pop() });
+    cx.notify();
+  }
+
+  // The space's only tab stays: closing it would close the space.
+  closeViewer() {
+    const space = spaces().find((s) => s.active), ids = new Set((space?.tabs ?? []).map((t) => t.id)), all = panes();
+    const me = all.find((p) => p.mod === "wb-diff" && ids.has(p.tab));
+    if (!me) return;
+    if (all.some((p) => p.tab === me.tab && p.pane !== me.pane)) run("pane.close", { pane: me.pane });
+    else if (space.tabs.length > 1) run("tab.close", { id: me.tab, confirmed: true });
   }
 
   // `fresh`: Refresh, which asks git for the file list again and keeps the folds and the scroll offset within `target`.
@@ -742,7 +782,7 @@ export default class DiffView extends View {
 
   render(cx) {
     setFont();
-    this.pickRequest(cx);
+    this.pickRequest(cx); this.pickNav(cx);
     this.pal = palette(theme(), this.pal);
     const t = this.pal.p;
     const r = this.req, split = this.layout === "split";
@@ -860,6 +900,7 @@ export default class DiffView extends View {
         // Esc closes the diff tab on screen, and only a diff tab: anywhere else the key is left alone.
         else if (e.key === "escape") { const tab = this.shownTab(); if (tab) { run("tab.close", { id: tab, confirmed: true }); cx.stop_propagation(); } }
       })
+      .on_mouse_down("back", (_e, cx) => this.step(-1, cx)).on_mouse_down("forward", (_e, cx) => this.step(1, cx))
       // Takes the keyboard on any press, so Alt+↑/↓ reach it.
       .on_mouse_down("left", () => this.handle.focus())
       .child(h_flex().h(42).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)

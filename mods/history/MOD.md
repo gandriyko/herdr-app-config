@@ -5,9 +5,9 @@ source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/history
 install: copy the folder mods/history into ~/.config/herdr-app/mods/history
 place: none
 needs: [human-history (with `mcp` and its `query` tool for AI mode), hc (highlight of the focused agent's session; optional), claude or codex (AI mode only), ffmpeg and whisper-cpp with a model in ~/.local/share/whisper-cpp (voice search only), claude (voice text cleanup; without it the text lands as heard), sh, env, open, git, test, wb-ai mod (optional, to pick the AI mode model)]
-shared_keys: []
+shared_keys: [history.nav]
 reads_keys: [wb.ai.models, wb.ai.use, wb.ai.project (via ai.js, written by wb-ai; optional)]
-commands: [tab.new (resume a session; open a conversation), tab.close, pane.close (the conversation shown before)]
+commands: [tab.new (resume a session; open a conversation), tab.close, pane.close (the conversation shown before), pane.focus and terminal.paste (To agent)]
 ---
 
 ## What it does
@@ -39,3 +39,6 @@ Voice search (the mic button next to the box), hold to talk: holding the button 
 - AI mode: one question costs about $0.005 and 10-13 s on haiku (measured on 3 questions, 4-6 turns; the default model, Opus, gave the same sessions for $0.13-0.23 and 14-24 s). Haiku sometimes writes `claude:<id>` in the SESSIONS line; the prefix is stripped. `claude` runs with stdin closed (else `-p` waits 3 s) and, when it isn't on Herdr's PATH (started from the Dock), through the interactive shell like lib/ai.js. The MCP server gets human-history's full path. 10 min timeout. A newer question drops the older answer, but the older `claude` runs to its end (exec can't be cancelled). Nothing runs on a timer in AI mode.
 - Timers: `human-history index` every 5 min, 2 s check for a changed space/folder, 250 ms search debounce.
 - Standalone. Needs `human-history` on PATH or at `~/.cargo/bin/human-history` (Herdr started from the Dock has a short PATH, so the mod tries both).
+- Text selected in a conversation shows a "To agent" button in the header: it copies the text and pastes it into the input of the space's most recently active agent that is not blocked, without Enter (it replaces the clipboard).
+- While the window is not visible, the timers wait; a missed re-index runs when it is back.
+- The mouse's back and forward buttons (over the panel or the conversation tab) step through the conversations opened in this space (the last 20, `history.nav`). Back with no earlier conversation closes the conversation tab (not the space's only tab). With the tab closed, forward reopens the last one.

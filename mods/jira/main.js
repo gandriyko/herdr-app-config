@@ -1,7 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import * as fs from "fs/promises";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
-import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, props, openOverlay, closeOverlay, appHome, notify } from "herdr";
+import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, props, openOverlay, closeOverlay, appHome, notify, window } from "herdr";
 import { Buffer } from "buffer";
 import { Voice, asQuery } from "./voice.js";
 import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUrl } from "./pr-badges.js";
@@ -330,12 +330,17 @@ export default class Jira extends View {
     // The last list from disk first (shown while the fresh load runs), then the fresh load.
     cx.spawn((cx) => this.loadCache(cx));
     this.refresh(cx);
-    cx.timer.every(5 * 60 * 1000, (cx) => { if (this.auto) this.refresh(cx); });
+    cx.timer.every(5 * 60 * 1000, (cx) => {
+      if (!this.auto) return;
+      if (window()?.visible === false) this.missed = true; else this.refresh(cx);
+    });
     // contract: prs.refreshed ({ ts }) is set by the prs mod after its Refresh replaced gh's cached PR list; the cache
     // is fresh then, so a plain load shows it with no GitHub call. Optional: without the prs mod nothing comes.
     // A cheap compare every 2 s: render() can't start the load (a task spawned with render's cx never runs).
     this.started = Date.now();
     cx.timer.every(2000, (cx) => {
+      if (window()?.visible === false) return;
+      if (this.missed) { this.missed = false; this.refresh(cx); }
       const r = shared("prs.refreshed");
       if (r && r.ts !== this.prsTs) { this.prsTs = r.ts; if (r.ts > this.started) this.loadPrs(cx); }
     });

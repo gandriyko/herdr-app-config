@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, Scrollbar, InputState, Input } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window } from "herdr";
 import { migrate, models, modelFor, settingsFor, setUse, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
 
 // The repo's own rules for commit messages, as "### path\n<text>" blocks: tracked agent docs (CLAUDE.md, AGENTS.md,
@@ -106,12 +106,24 @@ export default class Changes extends View {
     this.refresh(cx);
     // While the folder watch is live it sees every change: then the poll is only a 60 s safety net (refs moved in a
     // worktree's common dir, a missed event). Remote repos (no watch) or a dead watch: every 10 s.
-    this.ticks = 0;
-    cx.timer.every(10000, (cx) => { if (this.on || !this.watched || ++this.ticks >= 6) { this.ticks = 0; this.refresh(cx); } });
+    // Nothing runs git by itself while the window is not focused (auto()): the 2 s tick below catches up after.
+    this.ticks = 0; this.quietUntil = 0;
+    cx.timer.every(10000, (cx) => { if (this.on || !this.watched || ++this.ticks >= 6) { this.ticks = 0; this.auto(cx); } });
     // Focus moved to another folder or repo: refresh for it. From a timer, not render(): a task spawned
     // with render's cx never runs, and refresh() had already set `loading`, freezing the panel for good.
     // Every tick copies spaces/panes from the host: 2 s, not 500 ms.
-    cx.timer.every(2000, (cx) => { if (this.key() !== this.context) this.refresh(cx); });
+    cx.timer.every(2000, (cx) => {
+      if (window()?.active === false) return;
+      if (this.key() !== this.context) this.refresh(cx);
+      else if (this.behindDisk) this.auto(cx);
+    });
+  }
+
+  // A refresh nobody asked for (watch, timer). Held back while the window is not focused, and after a slow load
+  // for 5× its length (at most 60 s), as the stock Changes panel does; `behindDisk` keeps it for the 2 s tick.
+  auto(cx) {
+    if (window()?.active === false || Date.now() < this.quietUntil) { this.behindDisk = true; return; }
+    this.refresh(cx);
   }
 
   watch(root, gitDir, cx) {
@@ -127,7 +139,7 @@ export default class Changes extends View {
       try {
         while (live()) {
           const paths = await watchFolder(dir);
-          if (live() && !(paths?.length && paths.every((p) => NOISE.test(p)))) this.refresh(cx);
+          if (live() && !(paths?.length && paths.every((p) => NOISE.test(p)))) this.auto(cx);
         }
       } catch { if (dir === root && live()) this.watched = null; }
     });
@@ -141,12 +153,13 @@ export default class Changes extends View {
       this.pk = null; this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
       // A load left behind in the old folder (a slow git) must not hold this one: stale() drops its
       // result, and the new generation owns `loading` and `again` from here.
-      this.loading = false; this.again = false; this.loadGen = (this.loadGen ?? 0) + 1;
+      this.loading = false; this.again = false; this.quietUntil = 0; this.loadGen = (this.loadGen ?? 0) + 1;
     }
     // A change during a refresh runs one more after it (see finally), instead of one per change.
     if (this.loading || this.busy) { this.again = true; return; }
     if (!cwd) return;
-    this.loading = true;
+    this.loading = true; this.behindDisk = false;
+    const started = Date.now();
     const gen = this.loadGen, scope = this.scope, baseGen = this.baseGen, stale = () => this.key() !== context || this.scope !== scope || this.baseGen !== baseGen;
     cx.spawn(async (cx) => {
       try {
@@ -223,8 +236,10 @@ export default class Changes extends View {
       finally {
         if (gen !== this.loadGen) return; // an old folder's load: the current one is already running
         this.loading = false;
+        const took = Date.now() - started;
+        this.quietUntil = took < 500 ? 0 : Date.now() + Math.min(60000, 5 * took);
         if (this.scope !== scope || this.baseGen !== baseGen) this.refresh(cx);
-        else if (this.again) { this.again = false; cx.timer.after(500, (cx) => this.refresh(cx)); }
+        else if (this.again) { this.again = false; cx.timer.after(500, (cx) => this.auto(cx)); }
         // Redraw (the whole window) only when what the panel shows changed, or a frame drew "loading".
         if (this.drewLoading || this.shownState() !== shown) { this.drewLoading = false; cx.notify(); }
       }
@@ -335,6 +350,16 @@ export default class Changes extends View {
 
   // Where row i's text starts, in px from the row's left edge (see diffRow / fileRow).
 
+  // Mouse back / forward over the panel: the space's diff tab steps through the files it showed.
+  // contract: changes-copy.nav is read by wb-diff; without that mod nothing happens.
+  diffNav(dir) {
+    const space = spaces().find((s) => s.active), ids = new Set((space?.tabs ?? []).map((t) => t.id));
+    const viewer = panes().find((p) => p.mod === "wb-diff" && ids.has(p.tab));
+    if (!viewer) return;
+    run("tab.select", { id: viewer.tab });
+    setShared("changes-copy.nav", { space: space.id, dir, ts: Date.now() });
+  }
+
   // A clicked file opens its side-by-side diff wide in the main area, as a wb-diff tab.
   // One diff tab per space: clicking another file sends it a new request through shared state.
   pick(path, cx) {
@@ -413,9 +438,10 @@ export default class Changes extends View {
       .child(item("gen-settings", "AI models…", openGenSettings));
   }
 
-  endSplit() {
+  endSplit(cx) {
     if (!this.splitDrag) return;
     this.splitDrag = null;
+    cx.notify(); // detaches the window listeners
     try { localStorage.setItem("commitH", String(this.commitH)); } catch {}
   }
 
@@ -535,16 +561,21 @@ export default class Changes extends View {
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
       })
-      // The commit-box splitter: the handle grabs, the panel tracks the drag even outside it.
-      .on_mouse_move((e, cx) => {
-        if (!this.splitDrag) return;
-        const z = settings().zoom || 1;
-        // The handle sits above the box: dragging up grows it.
-        const h = Math.round(Math.max(COMMIT_MIN, Math.min(COMMIT_MAX, this.splitDrag.h - (e.position.y - this.splitDrag.y) / z)));
-        if (h !== this.commitH) { this.commitH = h; cx.notify(); }
-      })
-      .on_mouse_up("left", () => this.endSplit())
-      .on_hover((hovered) => { if (!hovered) this.endSplit(); })
+      .on_mouse_down("back", () => this.diffNav(-1)).on_mouse_down("forward", () => this.diffNav(1))
+      // The commit-box splitter: the handle grabs, the panel tracks the drag wherever the pointer goes.
+      // Window events are positioned against this element, so the drag's start is taken from the first move.
+      // Attached only while dragging: every pointer move in the window would call in otherwise.
+      .when(Boolean(this.splitDrag), (el) => el
+        .on_window_mouse_move((e, cx) => {
+          if (!this.splitDrag) return;
+          if (e.pressed_button !== "left") return this.endSplit(cx);
+          this.splitDrag.y ??= e.position.y;
+          const z = settings().zoom || 1;
+          // The handle sits above the box: dragging up grows it.
+          const h = Math.round(Math.max(COMMIT_MIN, Math.min(COMMIT_MAX, this.splitDrag.h - (e.position.y - this.splitDrag.y) / z)));
+          if (h !== this.commitH) { this.commitH = h; cx.notify(); }
+        })
+        .on_window_mouse_up("left", (_e, cx) => this.endSplit(cx)))
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Changes"))
         .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
@@ -589,7 +620,7 @@ export default class Changes extends View {
       // 10+10 padding, 8 handle, 8+8 gaps, 30 buttons, 1 border.
       .child(v_flex().flex_none().h(this.commitH + 75).overflow_hidden().p(10).gap(8).border_t(1).border_color(t.border)
         .child(div().id("commit-split").h(12).flex_none().ml(-10).mr(-10).mt(-4).flex().items_center().justify_center().cursor_row_resize().tooltip("Drag to resize the message box").hover((s) => s.bg(t.hover))
-          .on_mouse_down("left", (e, cx) => { this.splitDrag = { y: e.position.y, h: this.commitH }; cx.stop_propagation(); })
+          .on_mouse_down("left", (_e, cx) => { this.splitDrag = { h: this.commitH }; cx.stop_propagation(); cx.notify(); })
           .child(div().w(36).h(4).rounded(2).bg(t.border)))
         .child(div().id("commit-message").w_full().h(this.commitH).flex_none().overflow_hidden().px(10).py(6).rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.input).w_full().h(this.commitH - 14).text_size(12).text_color(t.foreground)))
         .child(h_flex().gap(8).items_center()

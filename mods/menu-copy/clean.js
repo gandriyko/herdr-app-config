@@ -1,11 +1,12 @@
-// "Remove all worktrees" dialog: lists the linked worktrees of the focused repo,
-// then runs `git worktree remove` (never --force) on each and closes its space.
-// git itself refuses a worktree with uncommitted or untracked changes, submodules
-// or a lock; those are skipped with git's reason. Branches stay.
+// "Remove all worktrees" dialog: lists the linked worktrees of the focused repo.
+// For each one it first checks that git will accept the removal (clean, unlocked,
+// no checked-out submodules), then closes its spaces, waits for their programs to
+// stop (as the stock `worktree` mod does) and runs `git worktree remove` (never
+// --force). Skipped worktrees keep their spaces. Branches stay.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, closeOverlay, props, spaces, panes, exec } from "herdr";
+import { run, closeOverlay, props, spaces, panes, terminals, exec } from "herdr";
 
 async function git(cwd, args, on) {
   const r = await exec("git", args, { cwd, on, timeout: 120_000 });
@@ -23,6 +24,7 @@ async function worktrees(folder, on) {
   const list = rest.filter((l) => !l.includes("bare")).map((l) => ({
     path: l[0].slice("worktree ".length),
     branch: l.find((x) => x.startsWith("branch "))?.slice("branch refs/heads/".length) ?? null,
+    lock: l.find((x) => x === "locked" || x.startsWith("locked ")) ?? null,
   }));
   return { main: main[0].slice("worktree ".length), list };
 }
@@ -31,6 +33,43 @@ async function worktrees(folder, on) {
 function place(s, all) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return all.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || "";
+}
+
+// Why this worktree must stay, or "" when `git worktree remove` will take it. Checked before its
+// spaces are closed: a refusal must not cost the person their running terminals.
+async function blocker(w, on) {
+  if (w.lock) return w.lock === "locked" ? "locked" : `locked: ${w.lock.slice(7)}`;
+  // A detached HEAD may hold commits no branch keeps: removing the worktree would lose them.
+  if (!w.branch) {
+    const lost = await git(w.path, ["rev-list", "-n1", "HEAD", "--not", "--branches", "--remotes", "--tags"], on);
+    if (!lost.ok || lost.out) return "detached HEAD with commits on no branch";
+  }
+  const status = await git(w.path, ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain", "--untracked-files=normal"], on);
+  if (!status.ok) return status.err || "git status failed";
+  if (status.out) return "uncommitted or untracked changes";
+  const subs = await git(w.path, ["submodule", "status"], on);
+  if (!subs.ok) return subs.err || "git submodule status failed";
+  if (subs.out.split("\n").some((l) => l && !l.startsWith("-"))) return "has checked-out submodules";
+  return "";
+}
+
+// Close the spaces inside `dir` and wait until their programs stop writing there.
+// False when some terminal is still alive after 10 s.
+async function closeSpaces(dir, on, cx) {
+  const all = panes(), inside = (p) => p === dir || p.startsWith(dir + "/");
+  const closing = new Set();
+  for (const s of spaces()) {
+    if ((s.machine ?? undefined) !== on || !inside(place(s, all))) continue;
+    const tabs = new Set(s.tabs.map((tab) => tab.id));
+    for (const p of all) if (p.terminal && tabs.has(p.tab)) closing.add(p.terminal);
+    run("space.close", { id: s.id, confirmed: true });
+  }
+  const deadline = Date.now() + 10_000;
+  while (closing.size && terminals().some((t) => t.state === "live" && closing.has(t.address))) {
+    if (Date.now() >= deadline) return false;
+    await cx.sleep(50);
+  }
+  return true;
 }
 
 export class Clean {
@@ -59,18 +98,14 @@ export class Clean {
       const removed = [], skipped = [];
       for (const w of this.repo.list) {
         try {
-          // A detached HEAD may hold commits no branch keeps: removing the worktree would lose them.
-          if (!w.branch) {
-            const lost = await git(w.path, ["rev-list", "-n1", "HEAD", "--not", "--branches", "--remotes", "--tags"], this.on);
-            if (!lost.ok || lost.out) { skipped.push({ path: w.path, why: "detached HEAD with commits on no branch" }); continue; }
-          }
+          const why = await blocker(w, this.on);
+          if (why) { skipped.push({ path: w.path, why }); continue; }
+          if (!(await closeSpaces(w.path, this.on, cx))) { skipped.push({ path: w.path, why: "its terminals haven't stopped; run this again" }); continue; }
           const r = await git(this.repo.main, ["worktree", "remove", w.path], this.on);
           if (!r.ok) { skipped.push({ path: w.path, why: r.err.replace(/^fatal: /, "") || "git worktree remove failed" }); continue; }
           removed.push(w.path);
         } catch (error) { skipped.push({ path: w.path, why: String(error) }); }
       }
-      const all = panes(), inside = (p) => removed.some((dir) => p === dir || p.startsWith(dir + "/"));
-      for (const s of spaces()) if ((s.machine ?? undefined) === this.on && inside(place(s, all))) run("space.close", { id: s.id, confirmed: true });
       this.done = { removed, skipped };
       this.busy = false;
       cx.notify();

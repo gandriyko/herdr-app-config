@@ -25,3 +25,4 @@ All in shared state (`wb.ai.*`, see shared_keys); no keychain, no localStorage. 
 
 ## Notes
 No timers. Other mods (changes-copy, prs) read the `wb.ai.*` keys through their own copy of ai.js. Each ai.js is a per-mod copy (isolation rule) of `lib/ai.js`; the `wb.ai.*` settings are shared on purpose with wb-ai, prs and changes-copy (documented contract, optional where read, defaults are created). A missing model list is recreated with defaults.
+- The command palette has an "AI models" entry (the models window).

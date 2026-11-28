@@ -1,9 +1,9 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView, InputState, Input } from "gpui-base";
-import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared } from "herdr";
+import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared, window, setShared } from "herdr";
 import { modelFor, runModel, describe, USE, PROJECT } from "./ai.js";
 import { Voice, asQuery } from "./voice.js";
-import { Markdown } from "./markdown.js";
+import { Markdown, pasteToAgent } from "./markdown.js";
 
 // Past agent sessions (Claude, Codex, OpenCode, ...) from human-history (`human-history`, github.com/gandriyko/human-history).
 // Typing searches prompts and answers; an empty query lists the latest sessions. Results are limited to the
@@ -43,18 +43,70 @@ const tabName = (title) => {
 
 // A session's conversation in its own tab, one per space: the one shown before is closed. The new tab gets the
 // session in its props, so it loads in init().
-function openConversation(s) {
-  const space = spaces().find((p) => p.active), ids = new Set((space?.tabs ?? []).map((c) => c.id)), all = panes();
-  for (const old of all.filter((p) => p.mod === "history" && ids.has(p.tab))) {
+// history.nav: space id -> { list: sessions opened there (the last 20), at: the one shown }, for the mouse's
+// back / forward. Shared state, since every conversation is a new copy of this mod.
+const NAV = "history.nav", NAV_MAX = 20;
+
+const spaceId = () => spaces().find((p) => p.active)?.id;
+
+// The panes of this space's conversation tab (the list itself is not in a tab).
+function conversations() {
+  const ids = new Set((spaces().find((p) => p.active)?.tabs ?? []).map((c) => c.id));
+  return panes().filter((p) => p.mod === "history" && ids.has(p.tab));
+}
+
+function saveNav(space, nav) {
+  const known = new Set(spaces().map((p) => p.id));
+  const all = Object.fromEntries(Object.entries(shared(NAV) ?? {}).filter(([id]) => known.has(id)));
+  setShared(NAV, { ...all, [space]: nav });
+}
+
+function showConversation(session) {
+  const space = spaceId(), old = conversations(), all = panes();
+  // The new tab first: closing a space's last tab would close the space.
+  run("tab.new", { name: tabName(session.title) || "History", mod: "history", space, props: { session } });
+  for (const p of old) {
     // Beside other panes in its tab: only the pane goes.
-    if (all.some((p) => p.tab === old.tab && p.pane !== old.pane)) run("pane.close", { pane: old.pane });
-    else run("tab.close", { id: old.tab, confirmed: true });
+    if (all.some((x) => x.tab === p.tab && x.pane !== p.pane)) run("pane.close", { pane: p.pane });
+    else run("tab.close", { id: p.tab, confirmed: true });
   }
+}
+
+function openConversation(s) {
+  const space = spaceId();
   const { session_id, key, agent, title, cwd, branch, repo, worktree, updated_at, favorite } = s;
-  run("tab.new", { name: tabName(title) || "History", mod: "history", space: space?.id,
-    props: { session: { session_id, key, agent, title, cwd, branch, repo, worktree, updated_at, favorite } } });
+  const session = { session_id, key, agent, title, cwd, branch, repo, worktree, updated_at, favorite };
+  const nav = shared(NAV)?.[space] ?? { list: [], at: -1 };
+  // A new one ends the forward history, as in browsers.
+  const list = nav.list.slice(0, nav.at + 1);
+  if (list.at(-1)?.key !== key) list.push(session);
+  else list[list.length - 1] = session;
+  const kept = list.slice(-NAV_MAX);
+  saveNav(space, { list: kept, at: kept.length - 1 });
+  showConversation(session);
   // Opened as a dialog: the tab would be behind it.
   if (props()?.overlay) closeOverlay(props().overlay);
+}
+
+// Mouse back (-1) / forward (1). Back with nowhere left to return to closes the conversation tab (not the
+// space's only tab: that would close the space). With the tab closed, forward reopens the last one shown.
+function navConversation(dir) {
+  const space = spaceId(), nav = shared(NAV)?.[space], open = conversations();
+  if (!open.length) {
+    if (dir > 0 && nav?.list[nav.at]) showConversation(nav.list[nav.at]);
+    return;
+  }
+  const at = (nav?.at ?? 0) + dir;
+  if (nav?.list[at]) {
+    saveNav(space, { list: nav.list, at });
+    showConversation(nav.list[at]);
+  } else if (dir < 0) {
+    const all = panes(), tabs = spaces().find((p) => p.id === space)?.tabs.length ?? 0;
+    for (const p of open) {
+      if (all.some((x) => x.tab === p.tab && x.pane !== p.pane)) run("pane.close", { pane: p.pane });
+      else if (tabs > 1) run("tab.close", { id: p.tab, confirmed: true });
+    }
+  }
 }
 
 async function resume(s) {
@@ -223,6 +275,8 @@ export default class History extends View {
     // above the ~10 MB noise; opening all 182 took 1.3 s of CPU instead of 1.1 s; idle CPU unchanged.
     this.md = new Markdown({
       mod: "history", source: () => null,
+      // Redraw only when the "To agent" button appears or goes.
+      selected: (text, cx) => { const had = Boolean(this.picked); this.picked = text; if (had !== Boolean(text)) cx.notify(); },
       allow: () => Boolean(this.cmd),
       relative: (path) => { if (path.startsWith("/")) exec("open", [path]).catch(() => {}); },
       // While ⌘ is held, each link gets an accent fill: it opens now. Ranges are in the Markdown source
@@ -261,12 +315,17 @@ export default class History extends View {
     });
     this.search.on("submit", (_e, cx) => this.find(cx));
     this.reindex(cx);
-    cx.timer.every(5 * 60 * 1000, (cx) => this.reindex(cx));
+    cx.timer.every(5 * 60 * 1000, (cx) => { if (window()?.visible === false) this.missed = true; else this.reindex(cx); });
     // Another space (or its terminal moved to another folder): search there. Not from render():
     // a task spawned with render's cx never ran, which left the spinner on until the next re-index.
     // ponytail: a 2 s string compare, no exec; nothing to subscribe to for "the place changed".
     // Each tick copies spaces/panes from the host, so not every 500 ms.
-    cx.timer.every(2000, (cx) => { if (!this.missing && place() !== this.where) this.find(cx); this.track(cx); });
+    cx.timer.every(2000, (cx) => {
+      if (window()?.visible === false) return;
+      if (this.missed) { this.missed = false; this.reindex(cx); }
+      if (!this.missing && place() !== this.where) this.find(cx);
+      this.track(cx);
+    });
     this.current = null; this.term = undefined; // the focused agent's session id, highlighted in the list
     this.track(cx);
   }
@@ -417,7 +476,7 @@ export default class History extends View {
   }
 
   show(session, cx) {
-    this.md.reset();
+    this.md.reset(); this.picked = null;
     this.open = { session, messages: [], shown: PAGE, loading: true };
     cx.notify();
     cx.spawn(async (cx) => {
@@ -553,6 +612,7 @@ export default class History extends View {
   }
 
   render(cx) {
+    const picked = this.picked; // for "To agent": the press may clear the selection before its handler runs
     const t = theme(), open = this.open;
     // Header icon button, the PR panel's look; `spin` turns the icon while loading.
     const iconButton = (id, icon, tip, onClick, spin = false) => div().id(id).size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
@@ -572,11 +632,18 @@ export default class History extends View {
     const embedded = Boolean(props()?.embedded);
     return v_flex().id("history").size_full().min_h(0).overflow_hidden().bg(t.background).border_color(t.border).text_color(t.foreground).text_size(13)
       .when(embedded, (e) => e.border_t(1)).when(!embedded, (e) => e.rounded(10).border_1())
+      // Not in a dialog (its own, or the block in jira's): the conversation tab would open behind it.
+      .when(!embedded && !props()?.overlay, (e) => e.on_mouse_down("back", () => navConversation(-1)).on_mouse_down("forward", () => navConversation(1)))
       .on_mouse_up("left", (_e, cx) => this.voice?.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13).child("History"))
         .when(!open, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(String(aiMode ? this.ai?.sessions.length ?? 0 : this.results.length))))
         .child(div().flex_1())
+        // Mouse down, not click: pressing elsewhere clears the selection first.
+        .when(Boolean(open && picked), (e) => e.child(div().id("to-agent").h(24).px(10).flex().items_center().rounded(6).cursor_pointer()
+          .border_1().border_color(t.border).hover((s) => s.bg(t.hover))
+          .tooltip("Paste the selected text into this space's agent (no Enter)")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); pasteToAgent(picked, cx); }).child("To agent")))
         .when(Boolean(open), (e) => e
           .child(iconButton("copy-id", "copy", "Copy the session id", (_e, cx) => cx.write_to_clipboard(open.session.session_id)))
           .when(Boolean(RESUME[open.session.agent]), (e) => e.child(div().id("resume").h(24).px(10).flex().items_center().rounded(6).cursor_pointer()

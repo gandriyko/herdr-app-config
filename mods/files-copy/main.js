@@ -7,7 +7,7 @@ import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder,
 import { highlight, languageFor } from "./highlight.js";
 import { Markdown, mdVisible, editorColors, editorSyntax, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
-import { REQUEST, PLACE, openFile } from "./open.js";
+import { REQUEST, PLACE, openFile, NAV, navigate } from "./open.js";
 import { SearchView } from "./search.js";
 
 const PY = languageFor("x.py");
@@ -122,7 +122,7 @@ export default class Files extends View {
       cx.bind_keys([{ keystroke: "ctrl-f", action: "files-copy.find", context: "Editor" }, { keystroke: "ctrl-f", action: "files-copy.find", context: "Editor && FilesCopyTab" }]);
       this.replaceOpen = false; this.replaceInput = InputState.new({ placeholder: "Replace with" }); // shown while editing; Enter replaces the current hit
       this.replaceInput.on("submit", (_e, cx) => this.replaceOne(cx));
-      this.applied = Math.max(p.ts ?? 0, shared(REQUEST)?.ts ?? 0);
+      this.applied = Math.max(p.ts ?? 0, shared(REQUEST)?.ts ?? 0); this.navApplied = shared(NAV)?.ts ?? 0;
       this.open(p, cx, lineAt(p));
       // Another program (or a git checkout) changing the open file: noticed every 3 s while this tab is on screen.
       cx.timer.every(3000, acx => this.checkDisk(acx));
@@ -155,7 +155,16 @@ export default class Files extends View {
       cx.notify();
     });
     this.refresh(cx);
-    cx.timer.every(10000, cx => this.refresh(cx));
+    // Every 10 s, and soon after a refresh was held back (auto()). Nothing runs while the window is not focused.
+    this.quietUntil = 0; this.lastAuto = Date.now();
+    cx.timer.every(2000, cx => { if (this.behindDisk || Date.now() - this.lastAuto >= 10000) this.auto(cx); });
+  }
+
+  // A refresh nobody asked for (watch, timer). Held back while the window is not focused, and after a slow load
+  // for 5× its length (at most 60 s), as the stock Files panel does.
+  auto(cx) {
+    if (window()?.active === false || Date.now() < this.quietUntil) { this.behindDisk = true; return; }
+    this.refresh(cx);
   }
 
   // ---- panel: the tree ----
@@ -165,7 +174,7 @@ export default class Files extends View {
     this.watched = root;
     const context = this.context;
     cx.spawn(async cx => {
-      try { while (this.context === context) { await watchFolder(root); if (this.current(context)) this.refresh(cx); } }
+      try { while (this.context === context) { await watchFolder(root); if (this.current(context)) this.auto(cx); } }
       catch { if (this.context === context) this.watched = null; }
     });
   }
@@ -196,7 +205,7 @@ export default class Files extends View {
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.pending = new Set(); this.marks = {}; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
-      this.loading = false; this.all = null; this.filtered = null;
+      this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0;
       const query = saved?.query ?? "";
       this.query = query.trim().toLowerCase();
       // The input is set outside render (refresh also runs from render).
@@ -212,9 +221,11 @@ export default class Files extends View {
     }
     // A filter in use follows the folder: its file list is asked again with every refresh (watch, 10 s timer).
     if (cwd && this.query && !this.listing) this.loadAll(this.context, cx);
-    if (!cwd || this.loading) return;
+    if (!cwd) return;
+    if (this.loading) { this.behindDisk = true; return; }
     const context = this.context;
-    this.loading = true;
+    this.loading = true; this.behindDisk = false;
+    const started = this.lastAuto = Date.now();
     this.limited = false;
     cx.spawn(async cx => {
       try {
@@ -240,7 +251,14 @@ export default class Files extends View {
         if (!this.current(context)) return;
         this.marks = marks; this.ignored = ignored; this.error = null; this.watch(cwd, cx);
       } catch (e) { if (this.current(context)) this.error = String(e); }
-      finally { if (this.context === context) this.loading = false; cx.notify(); }
+      finally {
+        if (this.context === context) {
+          this.loading = false;
+          const took = Date.now() - started;
+          this.quietUntil = took < 500 ? 0 : Date.now() + Math.min(60000, 5 * took);
+        }
+        cx.notify();
+      }
     });
   }
 
@@ -396,9 +414,22 @@ export default class Files extends View {
   pickRequest(cx) {
     const req = shared(REQUEST);
     if (!req?.path || req.ts <= this.applied || (req.space && req.space !== this.space)) return;
-    this.applied = req.ts; this.back = []; this.fwd = [];
+    this.applied = req.ts;
+    if (this.req) this.remember(); // another file (or another place in this one): back returns here
     cx.timer.after(0, acx => this.open(req, acx, lineAt(req)));
   }
+
+  // The panel's mouse back / forward (open.js navigate). From a timer: a task started in render() never runs.
+  pickNav(cx) {
+    const nav = shared(NAV);
+    if (!nav || nav.ts <= this.navApplied || nav.space !== this.space) return;
+    this.navApplied = nav.ts;
+    cx.timer.after(0, acx => nav.dir < 0 ? this.mouseBack(acx) : this.goForward(acx));
+  }
+
+  here() { return { root: this.req.root, on: this.req.on, path: this.req.path, top: this.scrollY, mark: this.mark }; }
+  // ponytail: the last 50 places; a new one ends the forward history, as in browsers.
+  remember() { this.back.push(this.here()); if (this.back.length > 50) this.back.shift(); this.fwd = []; }
 
   // req: { root, on, path } (path relative to root, or absolute: a definition outside the folder).
   // at: { line, col } (0-based) to centre and mark, or { top, mark } when going back.
@@ -654,7 +685,7 @@ export default class Files extends View {
   definition(word, cx) {
     if (this.finding) return;
     const req = this.req, { root, on, path } = req;
-    this.back.push({ path, top: this.scrollY, mark: this.mark });
+    this.back.push(this.here());
     this.mark = word; this.hover = null; // the clicked name stays marked while jedi looks
     this.finding = true; this.status = null; cx.notify();
     cx.spawn(async cx => {
@@ -681,12 +712,23 @@ export default class Files extends View {
   // Back/forward through jumps: each step saves where it leaves onto the other stack.
   goBack(cx) { this.step(this.back, this.fwd, cx); }
   goForward(cx) { this.step(this.fwd, this.back, cx); }
+
+  // The mouse's back button: with nowhere left to return to, it closes the viewer (unsaved edits ask first, see
+  // close()). Not the space's only tab: that would close the space.
+  mouseBack(cx) {
+    if (this.back.length) return this.goBack(cx);
+    const me = this.myPane();
+    if (me?.split) run("pane.close", { pane: me.pane });
+    else if (me && me.space?.tabs.length > 1) run("tab.close", { id: me.tab, confirmed: true });
+  }
   step(from, to, cx) {
     const prev = from.pop();
     if (!prev) return;
-    to.push({ path: this.req.path, top: this.scrollY, mark: this.mark });
-    if (prev.path === this.req.path && this.lines) { this.scrollY = prev.top; this.mark = prev.mark; this.caretToMark(); cx.notify(); }
-    else this.jump(prev.path, cx, { top: prev.top, mark: prev.mark });
+    to.push(this.here());
+    const same = prev.path === this.req.path && prev.root === this.req.root && prev.on === this.req.on;
+    if (same && this.lines) { this.scrollY = prev.top; this.mark = prev.mark; this.caretToMark(); cx.notify(); return; }
+    this.open({ ...this.req, root: prev.root, on: prev.on, path: prev.path, anchor: null, find: null, edit: false }, cx, { top: prev.top, mark: prev.mark });
+    run("tab.rename", { name: prev.path.split("/").pop() });
   }
 
   scroll(dy, dx, cx) {
@@ -789,7 +831,7 @@ export default class Files extends View {
           if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p);
         }
         const full = `/${parts.join("/")}`;
-        this.back.push({ path: this.req.path, top: this.scrollY, mark: this.mark }); this.fwd = [];
+        this.remember();
         this.jump(full.startsWith(`${root}/`) ? full.slice(root.length + 1) : full, cx, null, anchor);
       },
       refused: (url, cx) => { this.status = `Link not opened: ${url}`; cx.notify(); },
@@ -844,7 +886,7 @@ export default class Files extends View {
   // ponytail: a read per 3 s of the one open local file (≤ 400,000 chars) while its tab is on screen.
   checkDisk(cx) {
     const req = this.req;
-    if (!req || req.on || this.raster || this.saving || this.checking || this.text === null || this.fileError || !this.shownTab()) return;
+    if (!req || req.on || this.raster || this.saving || this.checking || this.text === null || this.fileError || window()?.visible === false || !this.shownTab()) return;
     this.checking = true;
     cx.spawn(async cx => {
       try {
@@ -1107,7 +1149,9 @@ export default class Files extends View {
       .cursor_pointer().text_color(color ?? (on ? t.foreground : t.muted)).when(on, e => e.bg(t.selected)).hover(s => s.bg(t.hover).text_color(color ?? t.foreground))
       .tooltip(tip).on_click((_e, cx) => act(cx)).child(svg(`mods/files-copy/${icon}.svg`).size(14));
     const me = this.myPane();
-    return v_flex().id("files-tab").key_context("FilesCopyTab").on_action("files-copy.find", (_e, cx) => this.openFind(cx)).size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    return v_flex().id("files-tab").key_context("FilesCopyTab").on_action("files-copy.find", (_e, cx) => this.openFind(cx))
+      // The mouse's back / forward buttons, as ⌘[ / ⌘].
+      .on_mouse_down("back", (_e, cx) => this.mouseBack(cx)).on_mouse_down("forward", (_e, cx) => this.goForward(cx)).size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
         if (e.modifiers.platform && e.key.toLowerCase() === "s" && this.code) { this.save(cx); cx.stop_propagation(); }
         else if ((e.modifiers.platform || e.modifiers.control) && e.key.toLowerCase() === "f" && this.findMode()) { this.openFind(cx); cx.stop_propagation(); }
@@ -1175,10 +1219,12 @@ export default class Files extends View {
     const themeKey = [t.foreground, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join();
     if (themeKey !== this.themeKey) { this.themeKey = themeKey; this.spans = []; }
     if (props()?.unsaved) return this.saveDialog(t);
-    if (this.tab) { this.pickRequest(cx); return this.renderTab(t, cx); }
+    if (this.tab) { this.pickRequest(cx); this.pickNav(cx); return this.renderTab(t, cx); }
     const k = key();
     if (k !== null && k !== this.context?.key) this.refresh(cx);
     return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .on_mouse_down("back", () => navigate(spaces().find(s => s.active)?.id, -1))
+      .on_mouse_down("forward", () => navigate(spaces().find(s => s.active)?.id, 1))
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         // Files | Search: a segmented switch between the tree and the search in files (search.js).
         .child(h_flex().flex_none().gap(2).ml(-8)

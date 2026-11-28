@@ -13,12 +13,13 @@
 //   allow     () => false ignores a link click (e.g. links that open only with ⌘ held)
 //   decorate  (textView, md) => textView: marks on one run of text; offsets are in that run's own md
 //   scroll    ScrollHandle of the one scrolled document, whose children are view()'s elements (for #anchors)
+//   selected  (text|null, cx) => the text selected in one run changed (for a "To agent" button, see pasteToAgent)
 // In render(): this.md.element(docKey, text, theme(), cx), or view() for the blocks. reset() on a new document.
 // Pictures are fetched only by prefetch(texts, cx) / load(srcs, cx), called when a text arrives or changes from
 // init, an event or its task: a task started during render() can stay suspended forever. Render only reads.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { exec, appHome, settings } from "herdr";
+import { exec, appHome, settings, agents, spaces, run, notify } from "herdr";
 import { highlight, languageFor } from "./highlight.js";
 
 // The editor's colours, all from the theme. Keys it isn't given fall back to its built-in dark palette, whatever the theme,
@@ -330,6 +331,20 @@ function mdBlocks(text) {
 export const mdVisible = (md) => md.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "")
   .replace(/^\s{0,3}(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, "").replace(/[`*~]/g, "").replace(/(^|\W)_+|_+(?=\W|$)/g, "$1");
 
+// Puts text into the input of the shown space's most recently active agent, without Enter: it goes through the
+// clipboard (hc send would submit it). A blocked agent is skipped: a paste could answer its dialog.
+// `before` runs once an agent is found (a dialog closes itself there).
+export function pasteToAgent(text, cx, before) {
+  if (!text) return;
+  const space = spaces().find(s => s.active)?.id;
+  const agent = agents().filter(a => a.space === space && a.status !== "blocked").sort((a, b) => b.seq - a.seq)[0];
+  cx.write_to_clipboard(text);
+  if (!agent) return notify({ title: "No free agent in this space", body: "The selection is on the clipboard.", level: "warning" });
+  before?.();
+  run("pane.focus", { terminal: agent.address });
+  run("terminal.paste");
+}
+
 export class Markdown {
   constructor(host) {
     this.host = host; this.size = host.size ?? 15; this.dir = `data/${host.mod}/images`;
@@ -337,7 +352,7 @@ export class Markdown {
     this.reset();
   }
   // Forgets the document: blocks, pictures (an edited one is copied anew) and opened <details>.
-  reset() { this.imgs = new Map(); this.imgQueue.length = 0; this.cache = new Map(); this.open = new Set(); this.copied = null; }
+  reset() { this.imgs = new Map(); this.imgQueue.length = 0; this.cache = new Map(); this.open = new Set(); this.copied = null; this.selection = null; }
   // A picture's source as a fetchable path or URL; null when it can't be shown.
   source(src) {
     if (this.host.source) return this.host.source(src);
@@ -418,6 +433,13 @@ export class Markdown {
   }
   mdText(id, md) {
     const view = TextView.markdown(id, md).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
+    // Each run of text is its own view: only the one that reported the selection may clear it.
+    if (this.host.selected) view.on_selection_change((s, cx) => {
+      if (s?.text) this.selection = { id, text: s.text };
+      else if (this.selection?.id === id) this.selection = null;
+      else return;
+      this.host.selected(this.selection?.text ?? null, cx);
+    });
     return this.host.decorate ? this.host.decorate(view, md) : view;
   }
   picture(src, alt, width, t, cx) {

@@ -11,7 +11,7 @@ commands: [space.rename, space.close, tab.rename, tab.new, tab.close, pane.renam
 ---
 
 ## What it does
-The stock `menu` popup. For a space in a git repo it adds "Remove all worktrees": a dialog (this mod opened again with props `{ clean: { folder, machine } }`, clean.js) that lists the repo's linked worktrees and, on Enter, runs `git worktree prune` and then `git worktree remove` (never `--force`) on each and closes the spaces inside the removed ones. git refuses a worktree with uncommitted or untracked changes, submodules or a lock; the dialog skips it and shows git's reason. A detached worktree with commits on no branch is skipped too. Branches stay; the main checkout is never touched. Cloned from the stock `menu` mod 0.1.17.
+The stock `menu` popup. For a space in a git repo it adds "Remove all worktrees": a dialog (this mod opened again with props `{ clean: { folder, machine } }`, clean.js) that lists the repo's linked worktrees and, on Enter, runs `git worktree prune`. Then for each worktree it checks that git will accept the removal (not locked, no uncommitted or untracked changes, no checked-out submodules, no detached commits on no branch), closes the spaces inside it, waits up to 10 s for their terminals to stop, and runs `git worktree remove` (never `--force`). A skipped worktree is listed with the reason and keeps its spaces (except when its terminals do not stop in time). Branches stay; the main checkout is never touched. Cloned from the stock `menu` mod 0.1.17.
 
 ## Files
 - main.js: the menu.

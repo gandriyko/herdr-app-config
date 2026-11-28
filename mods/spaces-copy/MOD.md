@@ -24,3 +24,4 @@ Shared key `space.colors` (Herdr's own key, kept as is so avatars match other He
 
 ## Notes
 Used by `layouts/my-layout.json`. Without `menu-copy` the right-click opens nothing.
+- While the window is not visible, the git checks and the machine list wait. The stock 0.1.18 fix is ported: a name starting with an emoji shows the whole emoji as its avatar.

@@ -3,7 +3,7 @@
 // file viewer (openFile), replacing the file shown there.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, exec, watchFolder, theme, shared } from "herdr";
+import { spaces, exec, watchFolder, theme, shared, window } from "herdr";
 import { findRegex } from "./find.js";
 import { openFile } from "./open.js";
 
@@ -84,6 +84,8 @@ export class SearchView {
       try {
         while (this.live && gen === this.watchGen) {
           const paths = await watchFolder(root);
+          // Searching again waits for the window to be focused.
+          while (this.live && gen === this.watchGen && window()?.active === false) await cx.sleep(2000);
           if (!this.live || gen !== this.watchGen) return;
           if (paths.some(p => !p.slice(root.length).split("/").some(n => SKIP_PART.test(n))) && this.query.value()) this.schedule(cx);
         }

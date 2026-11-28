@@ -57,8 +57,8 @@ export default class WorkspaceStatus extends View {
     // One git at a time, and a place is asked again only 30 s after the last ask, answered or not:
     // a hung or failing git (an unreachable machine) must not start a new one every second.
     const tick = (cx) => {
-      this.awake(cx);
-      if (this.asking) return;
+      this.awake(cx); // runs unseen too: caffeinate matters most with the display off
+      if (this.asking || window()?.visible === false) return;
       const key = keyOf(spaces().find(p => p.active), panes());
       if (!JSON.parse(key)[1]) return;
       const at = this.checked[key];

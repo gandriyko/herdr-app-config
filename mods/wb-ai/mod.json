@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Commit generation" }
+{"place": "none", "title": "Commit generation", "palette": [{"title": "AI models", "command": "mod.open", "args": {"name": "wb-ai"}, "words": "ai commit review model"}], "overlay": {"kind": "window", "width": 580}}

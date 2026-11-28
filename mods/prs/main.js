@@ -1,10 +1,10 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
-import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, run, knownAgents, layout, appHome } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, run, knownAgents, layout, appHome, window } from "herdr";
 import { migrate, modelFor, settingsFor, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
 import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, copilotTip, approval, copilotOverview, repoOfUrl } from "./pr-badges.js";
-import { Markdown } from "./markdown.js";
+import { Markdown, pasteToAgent } from "./markdown.js";
 
 // My open pull requests in the repo of the focused folder, via the `gh` CLI. Click opens the PR in a popup
 // (description, who approved, comments and reviews); the popup has Open (browser) and Copy link.
@@ -206,7 +206,10 @@ export default class Prs extends View {
     this.starting = new Set(); // PR urls whose worktree is being made
     this.agents = new Map(); // machine -> { argv, name } (see loadAgents)
     // GitHub-like Markdown of descriptions and comments; a repo-relative link opens the file on GitHub.
-    this.md = new Markdown({ mod: "prs", relative: (path, _anchor, cx) => {
+    this.md = new Markdown({ mod: "prs",
+      // Redraw only when the "To agent" button appears or goes.
+      selected: (text, cx) => { const had = Boolean(this.picked); this.picked = text; if (had !== Boolean(text)) cx.notify(); },
+      relative: (path, _anchor, cx) => {
       const repo = this.detailPr?.url.split("/pull/")[0];
       if (repo) cx.open_url(`${repo}/blob/HEAD/${path.replace(/^(\.?\/)+/, "")}`);
     } });
@@ -236,6 +239,7 @@ export default class Prs extends View {
     // Also: the panel just came into view with auto on and the list stale (older than a poll) or missing: poll now.
     this.wasShown = this.shown();
     cx.timer.every(2000, (cx) => {
+      if (window()?.visible === false) { this.wasShown = false; return; } // back in view: caught up below
       const k = this.locKey(); if (k !== this.key) { this.key = k; this.focus(cx); }
       const changed = shared("prs.changed");
       if (changed && changed.ts !== this.changedTs) { this.changedTs = changed.ts; if (changed.ts > (this.started ?? 0)) this.poll(cx, true); }
@@ -251,8 +255,8 @@ export default class Prs extends View {
     cx.timer.every(POLL_EVERY, (cx) => { if (this.auto && this.shown()) this.poll(cx); });
   }
 
-  // The panel is on screen (see shownIn); auto-sync runs only then.
-  shown() { return shownIn(layout()) !== false; }
+  // The panel is on screen (see shownIn) and the window is presented; auto-sync runs only then.
+  shown() { return window()?.visible !== false && shownIn(layout()) !== false; }
 
   toggleAuto(cx) {
     this.auto = !this.auto;
@@ -581,6 +585,7 @@ export default class Prs extends View {
   }
 
   detailView(t, cx) {
+    const picked = this.picked; // for "To agent": the press may clear the selection before its handler runs
     const pr = this.detailPr, d = this.detail;
     // The repo (the popup also opens from other mods, e.g. jira, where the repo isn't on screen).
     const repo = repoOfUrl(pr.url);
@@ -588,13 +593,19 @@ export default class Prs extends View {
       .text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(act).child(label);
     const meta = (label, value) => !value ? null : h_flex().gap(8).items_center().text_size(13)
       .child(div().w(80).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).truncate().child(value));
-    return v_flex().id("pr-detail").size_full().min_h(0).relative().bg(t.background).text_color(t.foreground).text_size(13)
+    return v_flex().id("pr-detail").size_full().min_h(0).relative()
+      .on_mouse_down("back", () => closeOverlay(props()?.overlay)).bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(44).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(repo), (e) => e.child(div().min_w(0).truncate().text_size(13).font_semibold().child(repo)))
         .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${pr.number}`))
         .when(Boolean(d?.approvedBy?.length), (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.done).text_size(12).text_color(t.done).child(`✓ approved · ${d.approvedBy.length}`)))
         .when(pr.isDraft, (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.border).text_size(12).text_color(t.dim).child("draft")))
         .child(div().flex_1())
+        // Mouse down, not click: pressing elsewhere clears the selection first. The dialog closes, the agent gets the text.
+        .when(Boolean(picked), (e) => e.child(div().id("to-agent").h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border)
+          .text_size(13).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip("Paste the selected text into this space's agent (no Enter)")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); const overlay = props()?.overlay; pasteToAgent(picked, cx, overlay && (() => closeOverlay(overlay))); })
+          .child("To agent")))
         // Approve: grey and inert on my own PR (GitHub refuses it), green otherwise.
         .when(Boolean(d && !d.mineApproved), (e) => {
           const own = Boolean(d.me && d.author === d.me);
@@ -681,6 +692,11 @@ export default class Prs extends View {
       .when(Boolean(cp.effort), (e) => e.child(div().text_size(12).text_color(t.dim).child(cp.effort)));
   }
 
+  openPr(pr) {
+    this.lastPr = pr; // the mouse's forward button opens it again
+    openOverlay({ mod: "prs", kind: "dialog", width: 780, height: 0.85, props: { pr } });
+  }
+
   row(pr, t) {
     const state = pr.ciState;
     const dot = { ok: t.done, fail: t.ansi1, wait: t.working }[state];
@@ -699,7 +715,7 @@ export default class Prs extends View {
     return v_flex().id(`pr-${pr.number}`).flex_none().px(8).py(4).gap(2).rounded(5).cursor_pointer()
       .when(current, (e) => e.bg(t.selected).border_l_2().border_color(t.accent))
       .hover((s) => s.bg(t.hover)).tooltip(`#${pr.number} ${pr.title}\n${pr.headRefName} → ${pr.baseRefName}${pr.hotfix ? "\nLabel: hotfix" : ""}${current ? "\nCurrent branch" : ""}`)
-      .on_click(() => openOverlay({ mod: "prs", kind: "dialog", width: 780, height: 0.85, props: { pr } }))
+      .on_click(() => this.openPr(pr))
       .child(h_flex().gap(6).items_center()
         .child(div().id(`ci-${pr.number}`).flex_none().size(9).flex().items_center().justify_center().tooltip(dotTip)
           .child(div().size(7).rounded(4).bg(dot ?? t.border)))
@@ -769,6 +785,7 @@ export default class Prs extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.toggleAuto(cx); })
       .child(svg("mods/prs/refresh.svg").size(14).when(this.loading, (s) => s.spin(900)));
     return v_flex().id("prs").size_full().min_h(0).relative().rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      .on_mouse_down("forward", () => { if (this.lastPr) this.openPr(this.lastPr); })
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13).child("Pull requests"))
         .child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(q ? `${shown.length}/${this.prs.length}` : String(this.prs.length)))

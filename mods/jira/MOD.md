@@ -56,3 +56,4 @@ Outside a git repo the dialog only starts the agent there (or resumes) with `<ke
 - Loads once on open; refreshes every 5 min only when auto-sync is on: a right-click on the Refresh button switches it, and its icon is in the accent colour while on (off by default, saved in `localStorage` `jira.auto`).
 - Uses an API token, not OAuth; the token is briefly in `security` argv when saved (noted in code).
 - macOS only (Keychain); standalone.
+- While the window is not visible, auto-sync and the 2 s check wait; a missed sync runs when it is back.

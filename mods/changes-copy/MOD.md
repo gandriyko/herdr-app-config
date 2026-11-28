@@ -5,7 +5,7 @@ source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/changes-cop
 install: copy the folder mods/changes-copy into ~/.config/herdr-app/mods/changes-copy
 place: none
 needs: [git, claude CLI or codex CLI or local OpenAI-compatible server (http://localhost:11434/v1 default), sh]
-shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.diff.request, branch.switched]
+shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.diff.request, branch.switched, changes-copy.nav]
 reads_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.commit.gen (legacy migration), unprefixed legacy ai.* keys (migration)]
 commands: [tab.new/tab.select/tab.rename, mod wb-diff (tab), mod wb-ai (window/dialog overlays)]
 ---
@@ -31,3 +31,5 @@ Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or
 - Depends on mods `wb-diff` and `wb-ai` being installed for diff tab and AI settings.
 - `wb.diff.request` (read by wb-diff) and `branch.switched` (read by status-copy) are documented contracts; optional where read.
 - ai.js is a per-mod copy (isolation rule) of `lib/ai.js`, like wb-ai's (edit it there and run `scripts/sync-lib`); the `wb.ai.*` settings are shared on purpose with wb-ai, prs and changes-copy (documented contract, optional where read, defaults are created).
+- Git runs by itself (watch, timers) only while the window is focused; what was held back runs within 2 s of focus. After a load slower than 0.5 s, automatic refreshes wait 5× its length (at most 60 s). The commit box splitter follows the pointer outside the panel.
+- The mouse's back and forward buttons over the panel select the space's diff tab and step through the files it showed.

@@ -1,1 +1,1 @@
-{ "place": "none" }
+{"place": "none", "palette": [{"title": "Switch branch", "command": "mod.open", "args": {"name": "branch-picker"}, "words": "git checkout branch"}], "overlay": {"width": 460, "height": 560}}
