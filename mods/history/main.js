@@ -3,6 +3,7 @@ import { v_flex, h_flex, Scrollbar, TextView, InputState, Input } from "gpui-bas
 import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared } from "herdr";
 import { modelFor, runModel, describe, USE, PROJECT } from "./ai.js";
 import { Voice, asQuery } from "./voice.js";
+import { Markdown } from "./markdown.js";
 
 // Past agent sessions (Claude, Codex, OpenCode, ...) from human-history (`human-history`, github.com/gandriyko/human-history).
 // Typing searches prompts and answers; an empty query lists the latest sessions. Results are limited to the
@@ -196,6 +197,20 @@ const day = (iso, time = false) => {
 export default class History extends View {
   init(_props, cx) {
     this.bin = BIN; this.found = false;
+    // Conversations drawn as GitHub does. No pictures: a transcript is agent output, and fetching its URLs
+    // could send data out. Links open only with ⌘ held (see detail).
+    // ponytail: measured against one TextView per message on a 182-message, 76k-char session: no footprint difference
+    // above the ~10 MB noise; opening all 182 took 1.3 s of CPU instead of 1.1 s; idle CPU unchanged.
+    this.md = new Markdown({
+      mod: "history", size: 12, source: () => null,
+      allow: () => Boolean(this.cmd),
+      relative: (path) => { if (path.startsWith("/")) exec("open", [path]).catch(() => {}); },
+      // While ⌘ is held, each link gets an accent fill: it opens now. Ranges are in the Markdown source
+      // (UTF-16, as JS strings index): [label](url), <url> and bare URLs.
+      decorate: (view, md) => !this.cmd ? view
+        : [...md.matchAll(/\[[^\]]*\]\([^)\s]+\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>)\]]+/g)]
+          .reduce((v, l) => v.highlight_range(l.index, l.index + l[0].length, theme().accent + "40"), view),
+    });
     this.results = []; this.error = null; this.loading = false; this.seq = 0;
     this.open = null; // { session, messages, shown, error }
     // human-history -s: titles only, or prompts + answers; "ai": a question for Claude instead of a search.
@@ -376,6 +391,7 @@ export default class History extends View {
 
   show(session, cx) {
     // at: when it opened; a double-click's second press right after lands on this view.
+    this.md.reset();
     this.open = { session, messages: [], shown: PAGE, loading: true, at: Date.now() };
     cx.notify();
     cx.spawn(async (cx) => {
@@ -444,24 +460,19 @@ export default class History extends View {
         .child(this.star(s, t, `star-${s.key}`)));
   }
 
-  detail(t) {
+  detail(t, cx) {
     const { session: s, messages: list, shown } = this.open;
     const message = (m, i) => {
       const user = m.role === "user";
       const text = m.text.trim();
-      // While ⌘ is held, each link gets an accent fill: it opens now. Ranges are in the Markdown source
-      // (UTF-16, as JS strings index): [label](url), <url> and bare URLs.
-      const links = this.cmd ? [...text.matchAll(/\[[^\]]*\]\([^)\s]+\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>)\]]+/g)] : [];
       return v_flex().flex_none().gap(4).p(8).rounded(8)
         .bg(user ? t.raised : t.background).border_1().border_color(t.border)
         .child(h_flex().gap(6).text_size(10)
           .child(div().font_semibold().text_color(user ? t.accent : t.muted).child(user ? "USER" : s.agent.toUpperCase()))
           .when(Boolean(m.ts), (e) => e.child(div().text_color(t.dim).child(day(m.ts, true)))))
-        .child(links.reduce((v, l) => v.highlight_range(l.index, l.index + l[0].length, t.accent + "40"),
-          TextView.markdown(`msg-${s.key}-${i}`, text).selectable(true))
-          // Only ⌘-click opens a link: the first message sits where the clicked row was, and a missed click
-          // on it should not open the browser. The handler gets no modifiers, so this.cmd is the last seen state.
-          .on_link_click((url) => { if (this.cmd) exec("open", [url]); }));
+        // Only ⌘-click opens a link: the first message sits where the clicked row was, and a missed click
+        // on it should not open the browser. The handler gets no modifiers, so this.cmd is the last seen state.
+        .child(this.md.element(`msg-${s.key}-${i}`, text, t, cx));
     };
     const trackCmd = (on, cx) => { if (on !== Boolean(this.cmd)) { this.cmd = on; cx.notify(); } };
     return v_flex().gap(6)
@@ -542,7 +553,7 @@ export default class History extends View {
       .when(embedded, (e) => e.border_t(1)).when(!embedded, (e) => e.rounded(10).border_1())
       .on_mouse_up("left", (_e, cx) => this.voice.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
-        .when(Boolean(open), (e) => e.child(iconButton("back", "back", "Back to results", (_e, cx) => { this.open = null; cx.notify(); })))
+        .when(Boolean(open), (e) => e.child(iconButton("back", "back", "Back to results", (_e, cx) => { this.open = null; this.md.reset(); cx.notify(); })))
         .child(div().font_semibold().text_size(13).child("History"))
         .when(!open, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(aiMode ? this.ai?.sessions.length ?? 0 : this.results.length))))
         .child(div().flex_1())
@@ -568,7 +579,7 @@ export default class History extends View {
         .child(this.where.replace(/^\/Users\/[^/]+/, "~"))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id(open ? `session-${open.session.key}` : "results").absolute().inset_0().overflow_y_scroll().p(6).gap(2)
-          .when(Boolean(open), (e) => e.child(this.detail(t)))
+          .when(Boolean(open), (e) => e.child(this.detail(t, cx)))
           .when(!open && this.missing, (e) => e.child(this.installHint(t)))
           .when(!open && !this.missing && Boolean(this.voice.setup), (e) => e.child(this.voice.setupCard(t)))
           .when(!open && !this.missing && !this.voice.setup && Boolean(empty), (e) => e.child(div().p(8).text_color(this.error ? t.ansi1 : t.dim).child(empty)))

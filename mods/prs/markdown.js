@@ -10,6 +10,8 @@
 //   relative  (path, anchor, cx) => follow a link that is a file path (default: nothing)
 //   refused   (url, cx) => a link with another scheme than http(s)/mailto was clicked
 //   loaded    (cx) => every queued picture has arrived or failed
+//   allow     () => false ignores a link click (e.g. links that open only with ⌘ held)
+//   decorate  (textView, md) => textView: marks on one run of text; offsets are in that run's own md
 //   scroll    ScrollHandle of the one scrolled document, whose children are view()'s elements (for #anchors)
 // In render(): this.md.element(docKey, text, theme(), cx), or view() for the blocks. reset() on a new document.
 // Pictures are fetched only by prefetch(texts, cx) / load(srcs, cx), called when a text arrives or changes from
@@ -386,6 +388,7 @@ export class Markdown {
   }
   // Web and mail links go to the system, #anchors scroll (with a scroll handle); other paths are the host's.
   openLink(url, cx) {
+    if (this.host.allow && !this.host.allow()) return;
     url = url.replace(/^file:\/\/(localhost)?/i, "");
     if (/^https?:\/\//i.test(url)) return cx.open_url(url);
     if (/^mailto:/i.test(url)) return void exec("open", [url]).catch(() => {});
@@ -407,7 +410,8 @@ export class Markdown {
     if (i >= 0) { this.host.scroll.scroll_to_item(i); cx.notify(); }
   }
   mdText(id, md) {
-    return TextView.markdown(id, md).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
+    const view = TextView.markdown(id, md).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
+    return this.host.decorate ? this.host.decorate(view, md) : view;
   }
   picture(src, alt, width, t, cx) {
     const file = src ? this.want(src) : false;
