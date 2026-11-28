@@ -73,7 +73,20 @@ the line view (Python, `.env`, Markdown source) tints every hit and centres the 
 selects the current hit; rendered Markdown matches the visible words only (link targets, image sources and
 markup excluded) and marks the block that holds the hit with an accent edge and scrolls to it, because the text
 view can't highlight words. For this, Markdown is cut into blocks at blank lines before a paragraph or heading
-(never inside a fence or HTML block, or when the file has reference links).
+(never inside a fence or HTML block other than a centring wrapper). Before that, reference links are turned
+into inline ones and `<kbd>` into inline code. Front matter shows as a table, as on GitHub. Rules are drawn by
+the mod. Alerts (`> [!NOTE]`, TIP,
+IMPORTANT, WARNING, CAUTION) show as coloured blocks with an icon; `<details>` is collapsed (unless `open`) and
+toggles on a click on its summary; a current find hit inside opens it. Links follow a click: web and mail ones open in the system, `#anchor` scrolls to the
+heading, a relative path opens in the same tab (back returns). Linked pictures are clickable; `<picture>` shows
+the source for the app theme's lightness. Footnotes show as superscript numbers (not links) with the notes
+listed at the end under a rule. A picture inside a sentence stays in its place (the runs of text around it are
+separate boxes). `<h1><img> Title</h1>` shows as a heading with its icon. Tables are drawn by the mod: as wide as their content (column widths estimated from the longest
+cell), bordered, with a bold header and shaded rows, pictures in cells included; a table wider than the view scrolls sideways; over 1000 cells it stays one
+TextView. A picture inside a list item with words shows as a link with its alt text.
+
+Pictures on adjacent lines (badges) share one row, as on GitHub; a blank line starts a new row. Content of
+`<div align="center">`, `<p align="center">` or `<center>` is centred.
 
 While a file is edited in the editor, the ⇄ button after the find field shows a replace row (collapsed by default; Esc in its field hides it) under the header with a Replace field and Replace (current hit; Enter in the field does the same) and All buttons; Replace all is one edit (not several undo steps).
 
@@ -143,6 +156,7 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - chevron-down.svg, chevron-right.svg, file.svg, folder.svg: tree icons; spinner.svg: while finding; close.svg: clears the filter; options.svg: the filter options button.
 - Header icons: search.svg, undo.svg (revert), clock.svg (auto-save), columns.svg (split), save.svg, eye.svg / file-text.svg /
   square-pen.svg (Preview / View / Edit), panel-right.svg / expand.svg (to pane / to tab), copy.svg (a code block's copy button in Preview).
+- alert-note/tip/important/warning/caution.svg: the icons of GitHub alerts in Preview.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
