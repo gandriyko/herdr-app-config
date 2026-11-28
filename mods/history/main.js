@@ -36,6 +36,27 @@ const TINT_ICONS = new Set(["opencode", "copilot", "pi", "hermes"]);
 const agentIcon = (agent, size) => COLOR_ICONS.has(agent) ? image(`mods/history/icons/agents/${agent}.svg`).size(size)
   : svg(`mods/history/icons/agents/${TINT_ICONS.has(agent) ? agent : "agent"}.svg`).size(size);
 
+const tabName = (title) => {
+  const t = (title ?? "").trim().replace(/\s+/g, " ");
+  return t.length > 40 ? t.slice(0, 40).replace(/\s+\S*$/, "") + "…" : t;
+};
+
+// A session's conversation in its own tab, one per space: the one shown before is closed. The new tab gets the
+// session in its props, so it loads in init().
+function openConversation(s) {
+  const space = spaces().find((p) => p.active), ids = new Set((space?.tabs ?? []).map((c) => c.id)), all = panes();
+  for (const old of all.filter((p) => p.mod === "history" && ids.has(p.tab))) {
+    // Beside other panes in its tab: only the pane goes.
+    if (all.some((p) => p.tab === old.tab && p.pane !== old.pane)) run("pane.close", { pane: old.pane });
+    else run("tab.close", { id: old.tab, confirmed: true });
+  }
+  const { session_id, key, agent, title, cwd, branch, repo, worktree, updated_at, favorite } = s;
+  run("tab.new", { name: tabName(title) || "History", mod: "history", space: space?.id,
+    props: { session: { session_id, key, agent, title, cwd, branch, repo, worktree, updated_at, favorite } } });
+  // Opened as a dialog: the tab would be behind it.
+  if (props()?.overlay) closeOverlay(props().overlay);
+}
+
 async function resume(s) {
   const argv = RESUME[s.agent]?.(s.session_id);
   if (!argv || !SAFE_ID.test(s.session_id)) {
@@ -66,8 +87,7 @@ async function resume(s) {
     folder = moved;
   }
   // Named after the session: an unnamed tab shows its number until the agent sets a terminal title, if ever.
-  const t = (s.title ?? "").trim().replace(/\s+/g, " ");
-  const name = t.length > 40 ? t.slice(0, 40).replace(/\s+\S*$/, "") + "…" : t;
+  const name = tabName(s.title);
   const space = await spaceFor(s);
   run("tab.new", { argv, ...(name ? { name } : {}), ...(folder ? { folder } : {}), ...(space ? { space } : {}) });
   // Opened as a dialog (e.g. the jira mod's "Find in history"): the new tab is what the user wanted, so get out of its way.
@@ -211,6 +231,13 @@ export default class History extends View {
         : [...md.matchAll(/\[[^\]]*\]\([^)\s]+\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>)\]]+/g)]
           .reduce((v, l) => v.highlight_range(l.index, l.index + l[0].length, theme().accent + "40"), view),
     });
+    // A conversation's tab (openConversation): no list, search, voice or timers.
+    this.tab = props()?.session ?? null;
+    if (this.tab) {
+      this.open = { session: this.tab, messages: [], shown: PAGE, loading: true };
+      cx.spawn(async (cx) => { await this.locate(); this.show(this.tab, cx); });
+      return;
+    }
     this.results = []; this.error = null; this.loading = false; this.seq = 0;
     this.open = null; // { session, messages, shown, error }
     // human-history -s: titles only, or prompts + answers; "ai": a question for Claude instead of a search.
@@ -264,7 +291,7 @@ export default class History extends View {
   }
 
   // The panel goes: a running recording stops.
-  async close() { await this.voice.close(); }
+  async close() { await this.voice?.close(); }
 
   // PATH first, then ~/.cargo/bin; this.bin is what every call runs, this.found says one of them exists.
   async locate() {
@@ -390,9 +417,8 @@ export default class History extends View {
   }
 
   show(session, cx) {
-    // at: when it opened; a double-click's second press right after lands on this view.
     this.md.reset();
-    this.open = { session, messages: [], shown: PAGE, loading: true, at: Date.now() };
+    this.open = { session, messages: [], shown: PAGE, loading: true };
     cx.notify();
     cx.spawn(async (cx) => {
       const open = this.open;
@@ -424,7 +450,7 @@ export default class History extends View {
   // a failure flips it back. Then the list is asked again: favorites move to the top.
   toggleFavorite(s, cx) {
     const want = !s.favorite;
-    const set = (v) => { for (const x of [s, ...this.results, ...(this.ai?.sessions ?? []), this.open?.session]) if (x?.key === s.key) x.favorite = v; };
+    const set = (v) => { for (const x of [s, ...(this.results ?? []), ...(this.ai?.sessions ?? []), this.open?.session]) if (x?.key === s.key) x.favorite = v; };
     set(want); cx.notify();
     cx.spawn(async (cx) => {
       const r = await exec(this.bin, [want ? "favorite" : "unfavorite", s.session_id]).catch((e) => ({ code: -1, stderr: String(e.message ?? e) }));
@@ -432,7 +458,7 @@ export default class History extends View {
         set(!want);
         notify({ title: `Couldn't ${want ? "add to" : "remove from"} favorites`, body: (r.stderr || r.stdout || "").trim(), level: "error" });
       }
-      this.find(cx);
+      if (!this.tab) this.find(cx);
     });
   }
 
@@ -444,7 +470,8 @@ export default class History extends View {
     const current = Boolean(this.current) && s.session_id === this.current;
     return h_flex().id(`s-${s.key}`).flex_none().px(8).py(6).gap(8).items_start().rounded(6).cursor_pointer()
       .when(current, (e) => e.bg(t.selected)).hover((st) => st.bg(t.hover)).tooltip(`${s.agent} · ${where}${s.branch ? ` · ${s.branch}` : ""}`)
-      .on_mouse_down("left", (_e, cx) => this.show(s, cx))
+      // A double-click resumes: its second press lands on the same row.
+      .on_mouse_down("left", (e) => { if (e.click_count === 2) this.resumeSession(s); else if (e.click_count === 1) openConversation(s); })
       .on_mouse_down("right", (_e, cx) => cx.write_to_clipboard(s.session_id))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().gap(6).items_center()
@@ -457,7 +484,13 @@ export default class History extends View {
           .child([s.branch, `${s.user_count}↔${s.assistant_count}`, s.hits ? `${s.hits} hits` : null].filter(Boolean).join(" · "))))
       .child(v_flex().flex_none().gap(2).items_end()
         .child(div().text_size(11).text_color(t.dim).tooltip(day(s.updated_at, true)).child(ago(s.updated_at)))
-        .child(this.star(s, t, `star-${s.key}`)));
+        .child(h_flex().gap(2).items_center()
+          .when(Boolean(RESUME[s.agent]), (e) => e.child(div().id(`resume-${s.key}`).size(18).flex_none().flex().items_center().justify_center()
+            .rounded(4).cursor_pointer().text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.accent)).tooltip("Resume in a new tab")
+            // As the star: its own press stops there, so the row doesn't open.
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.resumeSession(s); })
+            .child(svg("mods/history/icons/play.svg").size(12))))
+          .child(this.star(s, t, `star-${s.key}`))));
   }
 
   detail(t, cx) {
@@ -479,11 +512,7 @@ export default class History extends View {
       .on_mouse_move((e, cx) => trackCmd(e.modifiers.platform, cx))
       .on_modifiers_changed((e, cx) => trackCmd(e.modifiers.platform, cx))
       .on_hover((on, cx) => { if (!on) trackCmd(false, cx); })
-      .on_mouse_down("left", (e, cx) => {
-        trackCmd(e.modifiers.platform, cx);
-        // Double-click on a row: its second press lands here, so it resumes the session.
-        if (e.click_count === 2 && this.justOpened()) this.resumeOpen(cx);
-      })
+      .on_mouse_down("left", (e, cx) => trackCmd(e.modifiers.platform, cx))
       .child(v_flex().gap(2).px(2)
         .child(h_flex().gap(4).items_center()
           .child(this.star(s, t, "star-open"))
@@ -498,18 +527,10 @@ export default class History extends View {
         .child(`Show more (${list.length - shown} left)`)));
   }
 
-  // ponytail: 600 ms covers a double-click; a slower second click is a real one.
-  justOpened() { return Boolean(this.open) && Date.now() - this.open.at < 600; }
-
-  async resumeOpen(cx) {
-    const open = this.open;
-    if (!open || !RESUME[open.session.agent] || this.resuming) return;
+  async resumeSession(s) {
+    if (!RESUME[s.agent] || this.resuming) return;
     this.resuming = true;
-    try {
-      if (!(await resume(open.session))) return;
-      // Resumed: back to the plain list, search cleared (set_value fires "change", which asks again).
-      this.open = null; this.search.set_value(""); this.find(cx); cx.notify();
-    } finally { this.resuming = false; }
+    try { await resume(s); } finally { this.resuming = false; }
   }
 
   button(t, id, label, primary, onClick) {
@@ -551,9 +572,8 @@ export default class History extends View {
     const embedded = Boolean(props()?.embedded);
     return v_flex().id("history").size_full().min_h(0).overflow_hidden().bg(t.background).border_color(t.border).text_color(t.foreground).text_size(13)
       .when(embedded, (e) => e.border_t(1)).when(!embedded, (e) => e.rounded(10).border_1())
-      .on_mouse_up("left", (_e, cx) => this.voice.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
+      .on_mouse_up("left", (_e, cx) => this.voice?.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
-        .when(Boolean(open), (e) => e.child(iconButton("back", "back", "Back to results", (_e, cx) => { this.open = null; this.md.reset(); cx.notify(); })))
         .child(div().font_semibold().text_size(13).child("History"))
         .when(!open, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(String(aiMode ? this.ai?.sessions.length ?? 0 : this.results.length))))
         .child(div().flex_1())
@@ -562,7 +582,7 @@ export default class History extends View {
           .when(Boolean(RESUME[open.session.agent]), (e) => e.child(div().id("resume").h(24).px(10).flex().items_center().rounded(6).cursor_pointer()
             .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.9))
             .tooltip(`Resume in a new tab: ${RESUME[open.session.agent](open.session.session_id).join(" ")}`)
-            .on_click((_e, cx) => this.resumeOpen(cx)).child("Resume"))))
+            .on_click(() => this.resumeSession(open.session)).child("Resume"))))
         .when(!open, (e) => e.child(iconButton("refresh", "refresh", "Re-index and search again", (_e, cx) => this.reindex(cx), this.loading))))
       .when(!open, (e) => e.child(h_flex().flex_none().px(8).pt(8).gap(6).items_center()
         .child(div().id("search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()

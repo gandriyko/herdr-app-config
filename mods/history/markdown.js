@@ -187,6 +187,8 @@ const PICTURE = /(\[?!\[[^\]]*\]\(\s*<?[^)\s>]+>?(?:\s+["'][^"']*["'])?\s*\)(?:\
 // (![alt](src), linked ones, <img src=… width=…>) as { imgs, md: the rest of the line when it has words }. Adjacent
 // picture-only lines share one block (one paragraph, as on GitHub); blocks inside <div|p align="center"> or <center> get
 // center: true. Fenced code stays text.
+// A line without its `inline code`: a tag written there is text, not HTML.
+const noSpans = (line) => line.replace(/(`+)[\s\S]*?\1/g, "");
 function mdBlocks(text) {
   const out = []; let buf = [], fence = null, blank = false, html = 0;
   let center = null; // the open centred element: { tag, depth }
@@ -275,7 +277,7 @@ function mdBlocks(text) {
     }
     blank = !line.trim();
     // A centring wrapper doesn't count: headings and code inside it stay blocks of their own.
-    if (!was) html = Math.max(0, html + (line.replace(/<(div|p)\b[^>]*\balign\s*=\s*["']?center\b[^>]*>/gi, "").match(/<(details|div|p|table|center|blockquote|ul|ol)\b(?:[^>]*[^/>])?>/gi)?.length ?? 0) - (line.match(/<\/(details|div|p|table|center|blockquote|ul|ol)>/gi)?.length ?? 0));
+    if (!was) html = Math.max(0, html + (noSpans(line).replace(/<(div|p)\b[^>]*\balign\s*=\s*["']?center\b[^>]*>/gi, "").match(/<(details|div|p|table|center|blockquote|ul|ol)\b(?:[^>]*[^/>])?>/gi)?.length ?? 0) - (noSpans(line).match(/<\/(details|div|p|table|center|blockquote|ul|ol)>/gi)?.length ?? 0));
     const f = line.match(/^\s*(`{3,}|~{3,})/);
     if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; }
     if (f || fence || !/!\[[^\]]*\]\(|<img\b/i.test(line.replace(/`[^`]*`/g, ""))) { buf.push(line); return; }
@@ -300,7 +302,7 @@ function mdBlocks(text) {
   };
   for (const line of text.split("\n")) {
     if (!code && !fence) {
-      const open = !center && line.match(/<(div|p|h[1-6])\b[^>]*\balign\s*=\s*["']?center\b|<(center)\b/i);
+      const open = !center && noSpans(line).match(/<(div|p|h[1-6])\b[^>]*\balign\s*=\s*["']?center\b|<(center)\b/i);
       if (open) { flush(); center = { tag: (open[1] ?? open[2]).toLowerCase(), depth: 0 }; apart = true; }
     }
     const tag = !code && !fence && center?.tag;
@@ -308,7 +310,7 @@ function mdBlocks(text) {
     const bare = tag && new RegExp(`^\\s*(<${tag}\\b[^>]*\\balign[^>]*>|</${tag}>|</?a\\b[^>]*>|<center>)\\s*$`, "i").test(line);
     if (!bare) add(line);
     if (!tag) continue;
-    center.depth += (line.match(new RegExp(`<${tag}\\b`, "gi"))?.length ?? 0) - (line.match(new RegExp(`</${tag}>`, "gi"))?.length ?? 0);
+    center.depth += (noSpans(line).match(new RegExp(`<${tag}\\b`, "gi"))?.length ?? 0) - (noSpans(line).match(new RegExp(`</${tag}>`, "gi"))?.length ?? 0);
     if (center.depth <= 0) { flush(); center = null; apart = true; }
   }
   if (code) endCode(); // an unclosed fence runs to the end, as in CommonMark
