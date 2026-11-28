@@ -1,0 +1,16 @@
+# Local notes
+
+## Mods
+Before writing or changing a mod, read `mods/AGENTS.md`: the rules for our mods (scope, CPU and memory,
+caching, isolation, MOD.md, `lib/` sync). `mods/README.md` lists them. Every other folder in `mods/` is
+shipped with Herdr and replaced on start: never edit it.
+
+## Skills
+**Mandatory: without these links the skills don't work.** A machine may not have them yet, so at the
+start of a session check that every folder in `skills/` is linked into `~/.agents/skills/` (Codex; not
+`~/.codex/skills`) and `~/.claude/skills/` (Claude Code), and into `~/.hermes/skills/` if `~/.hermes`
+exists. If any link is missing (new machine, or a pull that added a skill), run the link loop from
+`README.md`, Install step 4, and tell the user to start a new agent session.
+
+## Git
+Work on `main`. Commit and push only when asked.
