@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, exec, hc, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify } from "herdr";
 
 import { Voice } from "./voice.js";
 
@@ -58,7 +58,9 @@ export default class WorkspaceStatus extends View {
     }, cx);
     cx.spawn(async (cx) => {
       for (;;) {
-        if (await nextCommand() === "dictate") this.toggleDictation(cx);
+        const command = await nextCommand();
+        if (command === "dictate") this.toggleDictation(cx);
+        else if (command === "escape") this.escapeDictation(cx);
       }
     });
     // The caffeinate this bar runs: { pid, ends (ms) }. One left by a reload or crash is ended first.
@@ -126,6 +128,17 @@ export default class WorkspaceStatus extends View {
     this.startDictation(cx);
   }
 
+  escapeDictation(cx) {
+    if (this.voice.state) {
+      this.voice.cancel(cx);
+      return;
+    }
+    if (shared("status-copy.inputFocus")) return;
+    const focus = focused();
+    const terminal = focus?.shown ?? focus?.terminal;
+    if (terminal) hc(["keys", terminal, "esc"]).catch(() => {});
+  }
+
   startDictation(cx) {
     if (this.voice.state) return;
     const target = focused();
@@ -167,7 +180,7 @@ export default class WorkspaceStatus extends View {
       }
     }
     return h_flex().id("dictation-status").h(20).gap(6).items_center().text_color(t.foreground)
-      .when(!DICTATION_RESULTS.has(phase), el => el.cursor_pointer().tooltip("Click to cancel dictation")
+      .when(!DICTATION_RESULTS.has(phase), el => el.cursor_pointer().tooltip("Cancel dictation")
         .on_click((_e, cx) => this.voice.cancel(cx)))
       .child(div().id("dictation-dot").size(7).rounded(4).bg(color)
         .when(recording, dot => dot.loop("opacity", { from: 1, to: 0.2, period: 1000 })))

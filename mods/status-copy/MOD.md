@@ -7,7 +7,7 @@ place: none
 needs: [git, caffeinate (macOS) or systemd-inhibit (Linux) for keep-awake, ps, kill, ffmpeg and whisper-cpp with a transcription model and vad/ggml-silero-v6.2.0.bin in ~/.local/share/whisper-cpp (dictation on macOS)]
 shared_keys: [status-copy.awake, status-copy.inputFocus, status-copy.dictationTarget]
 reads_keys: [branch.switched]
-commands: [status-copy.dictate, app.palette, mod.open branch-picker (popup), mod.open status-copy (its own keep-awake popup)]
+commands: [status-copy.dictate, status-copy.escape, app.palette, mod.open branch-picker (popup), mod.open status-copy (its own keep-awake popup)]
 ---
 
 ## What it does
@@ -26,6 +26,7 @@ Whisper uses local Silero voice activity detection before transcription. Recordi
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
+- In `my-layout`, Esc cancels active dictation. When dictation is idle and a terminal is focused, the status bar forwards Esc to that terminal through `hc keys`.
 - Shared state `status-copy.awake` ({ mode: "off" | "agents" | "timed", until }), written by the popup, acted on by the bar.
 - `localStorage` `caffPid`: the running caffeinate / systemd-inhibit pid, ended on the next start after a reload or crash.
 
