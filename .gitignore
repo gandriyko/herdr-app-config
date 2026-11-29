@@ -26,6 +26,8 @@
 !mods/AGENTS.md
 !mods/branch-picker/
 !mods/branch-picker/**
+!mods/effort-picker/
+!mods/effort-picker/**
 !mods/wb-ai/
 !mods/wb-ai/**
 !mods/wb-diff/
