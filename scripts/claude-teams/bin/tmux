@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""tmux shim for Claude Code agent teams inside Herdr (herdr-app + hc).
+
+Claude Code (teammateMode tmux) drives teammate panes with tmux commands. This shim answers
+those commands and turns the ones that matter into Herdr actions:
+
+  split-window  -> reserve a pane id (Claude first starts `cat` there, then respawns it)
+  respawn-pane  -> herdr-app do pane.split: a real Herdr pane running the teammate
+  select-pane -T-> herdr-app do pane.rename (the teammate's name)
+  kill-pane     -> herdr-app do pane.close
+  display-message / list-panes / show -> answered from local state
+  set-option and anything else -> accepted, no-op
+
+Verbs seen from Claude Code 2.1.332 with a logging shim; every call is logged to calls.jsonl.
+State lives in $HERDR_TMUX_STATE (set by claude-teams). "%0" is the lead.
+Self-check: `bin/tmux __selftest`.
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+
+STATE_DIR = os.environ.get("HERDR_TMUX_STATE") or os.path.expanduser("~/.cache/herdr-tmux-shim/default")
+STATE = os.path.join(STATE_DIR, "state.json")
+LEAD_TERMINAL = os.environ.get("HERDR_TMUX_LEAD") or os.environ.get("HC_TERMINAL_ID", "")
+
+
+def run(cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    return p.returncode, p.stdout
+
+
+def herdr(command, **args):
+    cmd = ["herdr-app", "do", command]
+    for k, v in args.items():
+        cmd += [f"--{k}", v if isinstance(v, str) else json.dumps(v)]
+    rc, out = run(cmd)
+    try:
+        return json.loads(out) if rc == 0 else {}
+    except ValueError:
+        return {}
+
+
+def lead_pane():
+    rc, out = run(["herdr-app", "ls"])
+    if rc != 0:
+        return None
+    for t in _terminals(json.loads(out)):
+        if t.get("terminal") == LEAD_TERMINAL:
+            return t.get("pane")
+    return None
+
+
+def _terminals(node):
+    if isinstance(node, dict):
+        if "terminal" in node and "pane" in node:
+            yield node
+        for v in node.values():
+            yield from _terminals(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _terminals(v)
+
+
+FIELDS = {
+    "session_name": "herdr", "window_id": "@0", "client_termtype": "xterm-256color",
+    "allow-passthrough": "off", "focus-events": "0", "pane_top": "0", "pane_left": "0",
+    "status": "off", "status-position": "bottom", "window_bigger": "0",
+}
+
+
+def fmt(template, pane_id):
+    return re.sub(r"#\{([^}]+)\}", lambda m: pane_id if m.group(1) == "pane_id" else FIELDS.get(m.group(1), ""), template)
+
+
+def opt(args, flag):
+    return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None
+
+
+def after_dashdash(args):
+    return " ".join(args[args.index("--") + 1:]) if "--" in args else (args[-1] if args else "")
+
+
+def handle(verb, args, st):
+    """Returns the text to print. Mutates st."""
+    panes = st.setdefault("panes", {})
+    target = opt(args, "-t") or "%0"
+    if verb in ("show", "show-options"):
+        return "off\n"
+    if verb in ("display-message", "display"):
+        template = next((a for a in reversed(args) if "#{" in a), "")
+        return fmt(template, target if target.startswith("%") else "%0") + "\n"
+    if verb == "list-panes":
+        template = opt(args, "-F") or "#{pane_id}"
+        return "".join(fmt(template, pid) + "\n" for pid in ["%0", *panes])
+    if verb == "split-window":
+        st["next"] = st.get("next", 0) + 1
+        pid = f"%{st['next']}"
+        panes[pid] = {"title": None, "pane": None, "terminal": None}
+        return (pid + "\n") if "-P" in args else ""
+    if verb == "select-pane" and "-T" in args and target in panes:
+        panes[target]["title"] = opt(args, "-T")
+        if panes[target]["pane"]:
+            herdr("pane.rename", pane=panes[target]["pane"], name=panes[target]["title"])
+        return ""
+    if verb == "respawn-pane" and target in panes:
+        live = [p for p in panes.values() if p["pane"]]
+        # ponytail: first teammate goes right of the lead, the rest stack down; no rebalancing.
+        base, direction = (live[-1]["pane"], "down") if live else (st.get("lead_pane") or lead_pane(), "right")
+        st["lead_pane"] = st.get("lead_pane") or base
+        res = herdr("pane.split", direction=direction, pane=base, argv=["/bin/sh", "-c", after_dashdash(args)])
+        panes[target].update(pane=res.get("pane"), terminal=res.get("terminal"))
+        st.setdefault("history", []).append({"id": target, **panes[target]})
+        if panes[target]["pane"] and panes[target]["title"]:
+            herdr("pane.rename", pane=panes[target]["pane"], name=panes[target]["title"])
+        return ""
+    if verb == "kill-pane" and target in panes:
+        if panes[target]["pane"]:
+            herdr("pane.close", pane=panes[target]["pane"])
+        del panes[target]
+        return ""
+    return ""
+
+
+def split_global(argv):
+    i = 0
+    while i < len(argv) and argv[i] in ("-S", "-L", "-f"):
+        i += 2
+    return (argv[i], argv[i + 1:]) if i < len(argv) else ("", [])
+
+
+def selftest():
+    st = {}
+    assert handle("display-message", ["-p", "-t", "%0", "#{session_name}:#{window_id}.#{pane_id}"], st) == "herdr:@0.%0\n"
+    assert handle("split-window", ["-d", "-t", "%0", "-P", "-F", "#{pane_id}", "--", "cat"], st) == "%1\n"
+    handle("select-pane", ["-t", "%1", "-T", "probe"], st)
+    assert st["panes"]["%1"]["title"] == "probe"
+    assert handle("list-panes", ["-t", "@0", "-F", "#{pane_id}"], st) == "%0\n%1\n"
+    assert after_dashdash(["-k", "-t", "%1", "--", "cd /x && claude"]) == "cd /x && claude"
+    assert split_global(["-S", "/tmp/s", "kill-pane", "-t", "%1"]) == ("kill-pane", ["-t", "%1"])
+    print("selftest ok")
+
+
+def main():
+    argv = sys.argv[1:]
+    if argv == ["__selftest"]:
+        return selftest()
+    if argv[:1] == ["-V"]:
+        print("tmux 3.4")
+        return
+    verb, args = split_global(argv)
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(os.path.join(STATE_DIR, "lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        st = json.load(open(STATE)) if os.path.exists(STATE) else {}
+        out = handle(verb, args, st)
+        with open(STATE, "w") as f:
+            json.dump(st, f)
+    with open(os.path.join(STATE_DIR, "calls.jsonl"), "a") as log:
+        log.write(json.dumps({"argv": argv, "out": out[:200]}) + "\n")
+    sys.stdout.write(out)
+
+
+if __name__ == "__main__":
+    main()

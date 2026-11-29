@@ -84,3 +84,28 @@ symlink, not a copy, so `git pull` here updates the skill too.
 | `task-split` | Splits a task or PR into parts for parallel agents (name, repo, branch, scope, done, the contract between parts) and agrees the split, and the children's permissions, with the user. Plans only. |
 | `worktree-setup` | For the agreed parts, creates git worktrees (next to the repo as `<repo>-<branch>`, branches prefixed with the ticket key) and starts a child agent in each with `hc run`, passing its task and parameters plus the message rules (no progress updates, no question dialogs, a `BLOCKED:` question format, a final report that starts with `DONE`/`FAILED`/`BLOCKED`) and the permissions the user agreed (the user's own by default; permission prompts go to the user), with Claude Code, Codex, Copilot CLI, Pi or Hermes as parent or child. The children show nested under their parent in `agents-board`. Needs `hc`, `git`. |
 | `agent-orchestration` | Leads the running children: they agree with each other directly (the contract owner sends the parent one summary) and escalate through the parent (a conflict between the task and a repo rule always goes to the user; the parent batches questions, up to 4 in one dialog, and merges duplicates across children and tasks), the user talks only to the parent and gets plain status updates; waits for reports and acts on their first word (verifies `DONE`, fixes `FAILED`, answers or escalates `BLOCKED`), at most two fix rounds per problem, chains follow-ups (review after implement), sends slash commands bare (no `<hc from>` wrapper), opens PRs and stops the agents. Needs `hc`, `gh` (for PRs). |
+
+## Claude Code agent teams
+
+`scripts/claude-teams/claude-teams` starts Claude Code with
+[agent teams](https://code.claude.com/docs/en/agent-teams) whose teammates open as Herdr panes, each a
+Claude agent with its own name and status. Claude Code places teammates with tmux; `bin/tmux` is a shim
+that turns those tmux commands into `herdr-app do pane.split` / `pane.rename` / `pane.close`. The
+community plugins (herdmates, herdr-claude-teams) target the older `herdr` CLI and don't work with
+herdr-app.
+
+Run it in a Herdr terminal instead of `claude`; arguments pass through:
+
+```sh
+~/.config/herdr-app/scripts/claude-teams/claude-teams
+```
+
+- It sets `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, `--teammate-mode tmux` and the shim in `PATH` for its
+  own process only. Nothing global changes; state and a call log go to `~/.cache/herdr-tmux-shim/`.
+- Task tools (`TaskCreate`, `TaskList`, `TaskUpdate`: the shared task list with dependencies and the
+  `TaskCompleted` hook) ship only for Opus 4.7, Sonnet 4.6, Haiku 4.5 and older. On newer models set
+  `"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"` in the project's `.claude/settings.json` `env`: the launcher
+  exports it for the lead, but teammates start in new panes and read it from settings.
+- Checked with herdr-app 0.1.18 and Claude Code 2.1.332 (lead Opus 5.5, three Sonnet teammates). Self-check:
+  `scripts/claude-teams/bin/tmux __selftest`.
+- Remove: `rm -rf ~/.cache/herdr-tmux-shim`; team records are in `~/.claude/teams/` and `~/.claude/tasks/`.

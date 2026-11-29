@@ -1,0 +1,16 @@
+#!/bin/sh
+# Start Claude Code with agent teams whose teammates open as Herdr panes.
+# Run it in a Herdr terminal instead of `claude`; arguments pass through.
+# Changes nothing on disk outside its state folder; the env vars live only in this process.
+SHIM_DIR=$(cd "$(dirname "$0")" && pwd)
+[ -n "$HC_TERMINAL_ID" ] || { echo "claude-teams: run it inside a Herdr terminal" >&2; exit 1; }
+export HERDR_TMUX_LEAD="$HC_TERMINAL_ID"
+export HERDR_TMUX_STATE="${XDG_CACHE_HOME:-$HOME/.cache}/herdr-tmux-shim/$HC_TERMINAL_ID-$$"
+mkdir -p "$HERDR_TMUX_STATE"
+export TMUX="$HERDR_TMUX_STATE/socket,$$,0" TMUX_PANE=%0
+export PATH="$SHIM_DIR/bin:$PATH" CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
+# Task tools (TaskCreate/TaskList/TaskUpdate) ship only for Opus 4.7, Sonnet 4.6, Haiku 4.5 and older;
+# newer models get them only with this opt-in (docs: tools-reference, "Task tool availability").
+# Teammates start in new Herdr panes, not from this env: set it in the project's settings too.
+export CLAUDE_CODE_ENABLE_TODO_TOOLS=1
+exec claude --teammate-mode tmux "$@"
