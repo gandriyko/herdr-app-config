@@ -5,6 +5,10 @@ Before writing or changing a mod, read `mods/AGENTS.md`: the rules for our mods 
 caching, isolation, MOD.md, `lib/` sync). `mods/README.md` lists them. Every other folder in `mods/` is
 shipped with Herdr and replaced on start: never edit it.
 
+## Themes
+When adding or changing themes, follow [Checking a new or changed theme](README.md#checking-a-new-or-changed-theme).
+Check contrast and verify Markdown in the running app in every mod that renders it.
+
 ## Skills
 **Mandatory: without these links the skills don't work.** A machine may not have them yet, so at the
 start of a session check that every folder in `skills/` is linked into `~/.agents/skills/` (Codex; not

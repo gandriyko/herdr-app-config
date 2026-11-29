@@ -1,0 +1,43 @@
+{
+  "background": "#261c30",
+  "foreground": "#e9d9f0",
+  "selection": "#473654",
+  "cursor": "#f1b2e3",
+  "ansi": [
+    "#bdacc9", "#ffaaa8", "#b6dea2", "#f4cd8c", "#bdc7ff", "#f1b2e3", "#98ddd7", "#f2e3f7",
+    "#d3c1df", "#ffc4bc", "#d1eebc", "#ffe1ad", "#d3daff", "#fcd1f1", "#b6efe9", "#fdf4ff"
+  ],
+  "colors": {
+    "foreground": "#e9d9f0",
+    "muted": "#bdacc9",
+    "dim": "#bdacc9",
+    "accent": "#f1b2e3",
+    "accent_foreground": "#261c30",
+    "surface": "#261c30",
+    "canvas": "#1e1627",
+    "chrome": "#1e1627",
+    "popover": "#32253e",
+    "raised": "#32253e",
+    "border": "#836c90",
+    "hover": "#44324f",
+    "selected": "#4b3757",
+    "working": "#f4cd8c",
+    "blocked": "#ffaaa8",
+    "done": "#bdc7ff",
+    "idle": "#bdacc9",
+    "solid": "#e9d9f0",
+    "solid_foreground": "#261c30",
+    "md_code": "#3b2b47",
+    "md_note": "#bdc7ff",
+    "md_tip": "#b6dea2",
+    "md_important": "#f1b2e3",
+    "md_warning": "#f4cd8c",
+    "md_caution": "#ffaaa8",
+    "md_comment": "#bdacc9",
+    "md_keyword": "#ffaaa8",
+    "md_string": "#b6dea2",
+    "md_constant": "#98ddd7",
+    "md_function": "#f1b2e3",
+    "md_tag": "#bdc7ff"
+  }
+}
