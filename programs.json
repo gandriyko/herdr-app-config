@@ -1,0 +1,6 @@
+{
+  "programs": {
+    "codex": { "icon": "program-icons/codex.svg", "tint": false },
+    "kiro": { "icon": "program-icons/kiro.svg", "tint": false }
+  }
+}

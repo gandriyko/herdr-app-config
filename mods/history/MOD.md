@@ -23,7 +23,7 @@ Voice search (the mic button next to the box), hold to talk: holding the button 
 - ai.js: copy of lib/ai.js (model registry, codex runner); edit lib/ai.js, then scripts/sync-lib.
 - voice.js: copy of lib/voice.js (mic button, recording, whisper, setup card); edit lib/voice.js, then scripts/sync-lib.
 - icons/*.svg: back, copy, messages, mic (voice search), play (resume), refresh, sparkles (AI mode), star, star-outline, title icons.
-- icons/agents/*.svg: agent logos shown in each list row (claude, codex, opencode, copilot, pi, hermes; agent for any other), copied from Herdr's shipped `icons/`.
+- icons/agents/*.svg: agent logos shown in each list row (claude, codex, opencode, copilot, pi, hermes; agent for any other), copied from Herdr's shipped `icons/` (codex without its white background).
 
 ## Settings and data
 - localStorage: `scope` (`both` prompts and answers, `title` titles only, `ai` AI mode).

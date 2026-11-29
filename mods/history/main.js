@@ -30,7 +30,7 @@ const INSTALL = `cargo install --git ${REPO}`; // README: built from source, nee
 const SAFE_ID =/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/; // as human-history: never an option-looking id in argv
 
 // The agent's logo, copied from Herdr's icons/ (LobeHub, Lucide; see icons/LICENSES.md there). Claude and Codex
-// keep their colors; the rest are one-color glyphs tinted with the text color (pi's is white, so never as-is).
+// keep their colors (Codex has its white square removed); the rest are one-color glyphs tinted with the text color (pi's is white, so never as-is).
 const COLOR_ICONS = new Set(["claude", "codex"]);
 const TINT_ICONS = new Set(["opencode", "copilot", "pi", "hermes"]);
 const agentIcon = (agent, size) => COLOR_ICONS.has(agent) ? image(`mods/history/icons/agents/${agent}.svg`).size(size)
