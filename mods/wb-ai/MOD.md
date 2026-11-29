@@ -7,7 +7,7 @@ place: none
 needs: [claude CLI, codex CLI, local OpenAI-compatible server (HTTP, /models and /chat/completions), git, sh, rm]
 shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, and legacy copy from unprefixed ai.models / ai.use / ai.project to wb.*]
 reads_keys: [wb.commit.gen (legacy migration only, optional), unprefixed legacy ai.* keys (migration)]
-commands: [overlay mod wb-ai (window and dialog, itself)]
+commands: [wb-ai.paste-dictation, overlay mod wb-ai (window and dialog, itself)]
 ---
 
 ## What it does
@@ -26,3 +26,5 @@ All in shared state (`wb.ai.*`, see shared_keys); no keychain, no localStorage. 
 ## Notes
 No timers. Other mods (changes-copy, prs) read the `wb.ai.*` keys through their own copy of ai.js. Each ai.js is a per-mod copy (isolation rule) of `lib/ai.js`; the `wb.ai.*` settings are shared on purpose with wb-ai, prs and changes-copy (documented contract, optional where read, defaults are created). A missing model list is recreated with defaults.
 - The command palette has an "AI models" entry (the models window).
+
+Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

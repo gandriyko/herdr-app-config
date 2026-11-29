@@ -30,6 +30,8 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), the `changes-copy` mod a
    done
    ```
 
+5. For local dictation on macOS, install ffmpeg, whisper-cpp and the Whisper and Silero models listed in [status-copy](mods/status-copy/MOD.md).
+
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 
 ## Themes

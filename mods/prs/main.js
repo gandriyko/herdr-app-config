@@ -1,5 +1,6 @@
+import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, TextView, Input, Textarea } from "gpui-base";
 import * as fs from "fs/promises";
 import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, run, knownAgents, layout, appHome, window } from "herdr";
 import { migrate, modelFor, settingsFor, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
@@ -114,6 +115,8 @@ const worktreeTask = ({ pr, body, path, branch, main, fork }) => {
 const lastLine = (r) => (r.stderr || r.stdout || "").trim().split("\n").pop();
 
 export default class Prs extends View {
+  close() { this.dictation?.clear(); }
+
   // Installed agents per machine (knownAgents), cached; the one a worktree starts is claude if installed, else the first.
   async loadAgents(on, cx) {
     const k = on ?? "";
@@ -203,6 +206,7 @@ export default class Prs extends View {
   worktreeTip(pr) { return `Start or resume a session on #${pr.number} (asks where)`; }
 
   init(_props, cx) {
+    this.dictation = new DictationInputs("prs", cx);
     this.starting = new Set(); // PR urls whose worktree is being made
     this.agents = new Map(); // machine -> { argv, name } (see loadAgents)
     // GitHub-like Markdown of descriptions and comments; a repo-relative link opens the file on GitHub.
@@ -221,7 +225,7 @@ export default class Prs extends View {
     this.loadAgents(null, cx);
     // Search: by title, description, branch or number; the list is cut as you type.
     this.query = "";
-    this.search = InputState.new({ placeholder: "Search pull requests: title, description" });
+    this.search = this.dictation.input({ placeholder: "Search pull requests: title, description" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); cx.notify(); });
     this.places = new Map(); // space id -> last terminal folder there (see location)
     this.prs = []; this.error = null; this.loading = false; this.key = this.locKey(); this.repo = "";
@@ -440,9 +444,9 @@ export default class Prs extends View {
     const c = props().create; // { cwd, on }
     migrate();
     this.cr = { loading: true, error: null, root: null, branch: null, base: "main", commits: [], ahead: 0, pushed: false, existing: null, draft: false, generating: false, creating: false, note: null, preview: false, rev: 0 };
-    this.crTitle = InputState.new({ placeholder: "Title" });
-    this.crBase = InputState.new({ placeholder: "Base branch" });
-    this.crBody = TextareaState.new({ placeholder: "Description (write it, or let the AI draft it)" });
+    this.crTitle = this.dictation.input({ placeholder: "Title" });
+    this.crBase = this.dictation.input({ placeholder: "Base branch" });
+    this.crBody = this.dictation.textarea({ placeholder: "Description (write it, or let the AI draft it)" });
     this.crBody.set_rows(14);
     for (const s of [this.crTitle, this.crBase]) s.on("change", (_e, cx) => cx.notify());
     cx.spawn(async (cx) => {

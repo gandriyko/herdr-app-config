@@ -1,7 +1,8 @@
+import { DictationInputs } from "./dictation-input.js";
 // Agents as a kanban: Needs you, Working, Done (unseen).
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
+import { v_flex, h_flex, Input, ScrollHandle, TextView } from "gpui-base";
 import { agents, terminals, panes, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
 import { AskingTracker } from "./asking.js";
 import { dropKey, headline } from "./headline.js";
@@ -75,6 +76,7 @@ const store = {
 
 export default class Board extends View {
   init(_props, cx) {
+    this.dictation = new DictationInputs("agents-board", cx);
     this.live = true;
     this.pr = newPrState();
     // Agents finished on a menu or a question count as blocked; one screen read per turn.
@@ -101,7 +103,7 @@ export default class Board extends View {
     this.drag = null; // { mode, size } while the panel is being resized
     this.scrolls = COLS.map(() => ScrollHandle.new());
     this.handle = cx.focus_handle();
-    this.input = InputState.new({ placeholder: "Search agents" });
+    this.input = this.dictation.input({ placeholder: "Search agents" });
     this.input.on("change", (_e, cx) => {
       this.q = this.input.value().trim().toLowerCase();
       cx.notify();
@@ -125,6 +127,7 @@ export default class Board extends View {
   }
 
   close(cx) {
+    this.dictation?.clear();
     this.live = false;
     this.dropReply();
     this.pvScroll.release();
@@ -140,7 +143,7 @@ export default class Board extends View {
     const r = this.reply;
     this.reply = null;
     try {
-      r?.input?.release();
+      this.dictation.release(r?.input);
     } catch (_e) {}
   }
 
@@ -244,7 +247,7 @@ export default class Board extends View {
 
   // Text input for the reply box or a free-text answer; Enter submits.
   makeInput(placeholder) {
-    const input = InputState.new({ placeholder });
+    const input = this.dictation.input({ placeholder });
     input.on("focus", () => (this.replyFocus = true));
     input.on("blur", () => (this.replyFocus = false));
     input.on("submit", (_e, cx) => this.submitReply(cx));
@@ -267,7 +270,7 @@ export default class Board extends View {
     if (p.options.length) {
       if (r.input) {
         try {
-          r.input.release();
+          this.dictation.release(r.input);
         } catch (_e) {}
         r.input = null;
       }
@@ -278,7 +281,7 @@ export default class Board extends View {
     if (r.input && (r.hint === hint || r.input.value())) return;
     const had = this.replyFocus || !r.input;
     try {
-      r.input?.release();
+      this.dictation.release(r.input);
     } catch (_e) {}
     r.hint = hint;
     r.input = this.makeInput(hint);
@@ -319,7 +322,7 @@ export default class Board extends View {
   // Back from the free-text input to the option buttons.
   stopTyping(r, cx) {
     try {
-      r.input?.release();
+      this.dictation.release(r.input);
     } catch (_e) {}
     r.input = null;
     r.typing = null;

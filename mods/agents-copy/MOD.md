@@ -7,7 +7,7 @@ place: none
 needs: [gh, git, hc]
 shared_keys: [agents-copy.sort, agents-copy.filter, agents-copy.remind]
 reads_keys: [agents.sort (legacy fallback for agents-copy.sort), sidebar.width, sidebar.collapsed, jira.settings (site for the Jira chip, project for keys in agent texts; optional)]
-commands: [pane.focus, terminal.pin, terminal.peek, terminal.keep, layout.resize, mod.open agents-copy (its own sort and filter popups), mod.open agents-board (header button)]
+commands: [agents-copy.paste-dictation, pane.focus, terminal.pin, terminal.peek, terminal.keep, layout.resize, mod.open agents-copy (its own sort and filter popups), mod.open agents-board (header button)]
 ---
 
 ## What it does
@@ -48,3 +48,5 @@ The columns button in the header (hidden in rail mode) opens the `agents-board` 
 Cloned from agents 0.1.15.
 
 PR lookups: each cwd is resolved once to its git common dir (cache capped at 200), so worktrees share one `gh api graphql --cache 55s` call (open PRs, first 100: number, head branch, head commit's check rollup state; 15 s timeout). gh's disk cache is keyed by the request, so agents-board, with the same prs.js, shares the answer. One gh call runs at a time; a request meanwhile makes one more pass. gh is asked only for feature branches and Jira keys agents name (the PR of a key is matched in the same answer, by a branch holding the key; a repo with keys only, e.g. on its default branch, is asked on the same schedule): the default branch (`git symbolic-ref --quiet --short refs/remotes/origin/HEAD`, re-read every 30 min; without it `main` and `master`), a null branch and a detached HEAD are never asked, and a repo with none of them left gets no gh call. A feature branch not asked about yet is asked at once, then the repo every 5 min while none of them has an open PR, every 60 s while one has (5 min after a failure, keeping the last good answer). When an agent without a PR chip stops working (it may have just opened a PR), its repo is asked at once and once more 60 s later (gh's 55 s cache can hand the first ask the old answer), so a new PR shows within about 60 s. Agents of one repo stopping in the same minute share one recheck (it moves to 60 s after the last of them). If gh is missing or not logged in, chips disappear and it retries only every 10 minutes. At most 30 repos are cached; only number and checks state are kept. Redraws only when the PR map changes. The existing 30 s timer drives ticks and reminders; no other timers.
+
+Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

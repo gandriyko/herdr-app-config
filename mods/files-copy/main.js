@@ -1,8 +1,9 @@
+import { DictationInputs } from "./dictation-input.js";
 // A lazy file tree for the focused pane's folder. A click opens the file in a tab (this same mod, opened
 // with props), one tab per space reused through shared("files-copy.open"), like changes-copy and wb-diff.
 // In the tab, Python files: ⌘-click (or F12) a name to jump to its definition (jedi via uvx).
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, Editor, EditorState, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, Editor, Input } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, run, shared, setShared, props, openOverlay, closeOverlay } from "herdr";
 import { highlight, languageFor } from "./highlight.js";
 import { Markdown, mdVisible, editorColors, editorSyntax, mixHex } from "./markdown.js";
@@ -100,6 +101,7 @@ async function directory(path, on) {
 
 export default class Files extends View {
   init(_props, cx) {
+    this.dictation = new DictationInputs("files-copy", cx);
     const p = props();
     if (p?.copy) { this.copyMenu = new CopyMenu(p, cx); return; } // the right-click copy menu
     if (p?.unsaved) { this.saving = false; this.saveError = null; return; } // the "Save changes?" dialog
@@ -111,10 +113,10 @@ export default class Files extends View {
       try { Object.assign(this.find, JSON.parse(localStorage.getItem("files-copy.find") ?? "{}")); } catch {}
       this.fmap = null; this.mdHits = new Set(); this.mdScroll = ScrollHandle.new(); this.md = this.makeMarkdown();
       this.hold = false;
-      this.findInput = InputState.new({ placeholder: "Find in file" });
+      this.findInput = this.dictation.input({ placeholder: "Find in file" });
       this.findInput.on("change", (_e, cx) => { this.find.q = this.findInput.value(); this.find.cur = 0; this.runFind(cx, true); });
       this.findInput.on("submit", (e, cx) => this.stepFind(e?.shift ? -1 : 1, cx));
-      this.rulerH = 300; this.gotoOpen = false; this.gotoInput = InputState.new({ placeholder: "Line number" });
+      this.rulerH = 300; this.gotoOpen = false; this.gotoInput = this.dictation.input({ placeholder: "Line number" });
       this.gotoInput.on("submit", (_e, cx) => this.goLine(cx));
       this.confirmRevert = false; this.split = false; this.autoGen = 0; this.splitGen = 0; this.checking = false;
       try { this.autosave = localStorage.getItem("files-copy.autosave") === "1"; } catch { this.autosave = false; }
@@ -122,7 +124,7 @@ export default class Files extends View {
       // marking of the selection's hits) would otherwise take the key, so it is bound here in the editor's context, deeper
       // than this tab; the action reaches this tab's root, and elsewhere nothing handles it.
       cx.bind_keys([{ keystroke: "ctrl-f", action: "files-copy.find", context: "Editor" }, { keystroke: "ctrl-f", action: "files-copy.find", context: "Editor && FilesCopyTab" }]);
-      this.replaceOpen = false; this.replaceInput = InputState.new({ placeholder: "Replace with" }); // shown while editing; Enter replaces the current hit
+      this.replaceOpen = false; this.replaceInput = this.dictation.input({ placeholder: "Replace with" }); // shown while editing; Enter replaces the current hit
       this.replaceInput.on("submit", (_e, cx) => this.replaceOne(cx));
       this.applied = Math.max(p.ts ?? 0, shared(REQUEST)?.ts ?? 0); this.navApplied = shared(NAV)?.ts ?? 0;
       this.open(p, cx, lineAt(p));
@@ -135,15 +137,15 @@ export default class Files extends View {
     this.hidden = false; try { this.hidden = localStorage.getItem("files-copy.hidden") === "1"; } catch {}
     // Masks: shared(EXCLUDE) once edited with the header's Hide button, else the layout's props.exclude.
     this.masksOpen = false; this.globs = { key: null, list: [] };
-    this.masksInput = InputState.new({ placeholder: "__pycache__, *.pyc" });
+    this.masksInput = this.dictation.input({ placeholder: "__pycache__, *.pyc" });
     this.masksInput.on("change", () => setShared(EXCLUDE, this.masksInput.value().split(/[,\s]+/).filter(Boolean)));
     // Filter: every word must be in the file's path; the tree then shows only matches and their folders.
     this.query = ""; this.all = null; this.filtered = null;
     // Search in files (search.js): the panel shows it instead of the tree while `searching` (per place, see refresh).
     // ponytail: each place's last answer (≤ 1,000 hits) stays in `saved` while the panel lives; cap it if places pile up.
-    this.finder = new SearchView(cx);
+    this.finder = new SearchView(this.dictation);
     this.searching = false; this.finderPlace = null;
-    this.search = InputState.new({ placeholder: "Filter files" });
+    this.search = this.dictation.input({ placeholder: "Filter files" });
     // ↑/↓ in the filter move `cursor` over the matching files (in the order shown), Enter opens it.
     this.cursor = null; this.order = []; this.filterScroll = ScrollHandle.new();
     // Enter (the input's submit): the file under the cursor, else the first match.
@@ -445,7 +447,7 @@ export default class Files extends View {
   open(req, cx, at = null) {
     // Unsaved edits are saved before another file replaces them (as IDEs do); a failed save keeps the file open.
     if (this.dirty) { this.save(cx, (ok, acx) => { if (ok) this.open(req, acx, at); }); return; }
-    this.code?.release(); this.code = null; this.req = req; this.fileError = null; this.status = null; this.dirty = false; this.editable = false; this.lang = null;
+    this.dictation.release(this.code); this.code = null; this.req = req; this.fileError = null; this.status = null; this.dirty = false; this.editable = false; this.lang = null;
     this.preview = /\.(md|markdown|svg)$/i.test(req.path); // Markdown and SVG open rendered; Source shows the text
     this.text = null; this.lines = null; this.spans = []; this.hover = null; this.mark = null; this.scrollY = 0; this.scrollX = 0; this.centre = null; this.longest = undefined;
     this.caret = this.anchor = { line: 0, col: 0 }; this.dragging = false; // the selection runs from anchor to caret
@@ -573,7 +575,7 @@ export default class Files extends View {
     const t = theme(), path = this.req.path, name = path.split("/").pop(), ext = name.includes(".") ? name.split(".").pop() : "txt";
     // .env while editing: plain text (a grammar spanning lines breaks on one bad quote).
     const language = name.startsWith(".env") ? "text" : LANG[ext] ?? ext;
-    this.code = EditorState.new({ language, readonly: !this.editable, value: this.text,
+    this.code = this.dictation.editor({ language, readonly: !this.editable, value: this.text,
       font_family: settings().font_family, font_size: FONT,
       syntax: editorSyntax(t) });
     this.code.on("change", (_e, cx) => {
@@ -609,7 +611,7 @@ export default class Files extends View {
     if (!this.code || this.dirty) return;
     const text = this.code.value(), before = text.slice(0, this.code.selected_range().start).split("\n");
     this.lines = text.split("\n").map(l => l.replace(/\r$/, "").replace(/\t/g, "    "));
-    this.code.release(); this.code = null; this.spans = []; this.longest = undefined; this.lang = null; this.mark = null; this.split = false;
+    this.dictation.release(this.code); this.code = null; this.spans = []; this.longest = undefined; this.lang = null; this.mark = null; this.split = false;
     this.caret = this.anchor = { line: before.length - 1, col: before.at(-1).length }; this.centre = this.caret.line; this.scrollX = 0;
     if (this.find.open) this.runFind(cx, false);
     cx.notify();
@@ -636,6 +638,7 @@ export default class Files extends View {
   // edits in its props and asks whether to write them. Switching files in the tab still saves without asking.
   // ponytail: on app quit the dialog can't show and the edits are lost; save on quit if that matters.
   close() {
+    this.dictation?.clear();
     this.finder?.hide();
     if (!this.tab || !this.dirty || !this.code) return;
     openOverlay({ mod: "files-copy", kind: "dialog", width: 440, height: 150,

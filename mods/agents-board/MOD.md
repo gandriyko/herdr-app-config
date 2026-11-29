@@ -7,7 +7,7 @@ place: none
 needs: [gh, git, hc]
 shared_keys: [agents-board.filter, agents-board.size]
 reads_keys: [jira.settings (site for the Jira pill, project for keys in agent texts; optional)]
-commands: [mod.open, pane.focus, terminal.keep, "hc read", "hc send", "hc keys"]
+commands: [agents-board.paste-dictation, mod.open, pane.focus, terminal.keep, "hc read", "hc send", "hc keys"]
 ---
 
 ## What it does
@@ -50,3 +50,5 @@ Everything is live from `agents()`, `terminals()`, `spaces()` and `panes()`; the
 
 PR lookups: each cwd is resolved once to its git common dir (cache capped at 200), so worktrees share one `gh api graphql --cache 55s` call (open PRs, first 100: number, head branch, head commit's check rollup state; 15 s timeout). gh's disk cache is keyed by the request, so agents-copy, with the same prs.js, shares the answer (opening the board doesn't ask GitHub again). An agent that names a Jira key (title, tab, report, then its space's name; its branch's key wins when any of these mentions it, so a space named after the task beats a stale session title; only keys of `jira.settings.project` when it is saved) gets the open PR whose branch has that key, even when its folder is on another branch; with no such PR it gets the folder branch's PR only when that branch names no Jira key. One gh call at a time; gh is asked only for feature branches and Jira keys agents name (a repo with keys only, e.g. on its default branch, is asked on the same schedule): the default branch (`git symbolic-ref --quiet --short refs/remotes/origin/HEAD`, re-read every 30 min; without it `main` and `master`), a null branch and a detached HEAD are never asked, and a repo with none of them left gets no gh call. A feature branch not asked about yet is asked at once, then the repo every 5 min while none of them has an open PR, every 60 s while one has (5 min after a failure, keeping the last good answer). When an agent without a PR pill stops working (it may have just opened a PR), its repo is asked at once and once more 60 s later (gh's 55 s cache can hand the first ask the old answer); agents of one repo stopping in the same minute share one recheck. If gh is missing or not logged in, pills disappear and it retries every 10 minutes. At most 30 repos are cached. Agents on other machines have no PR. The view redraws only when the PR map changes. When the dialog closes everything stops.
 - The command palette has an "Agents board" entry (`mod.json` palette).
+
+Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

@@ -1,13 +1,13 @@
 ---
 name: status-copy
-summary: Status bar piece showing the active space's git branch, a keep-awake button and a command-palette hint.
+summary: Status bar piece showing the active space's git branch, dictation, a keep-awake button and a command-palette hint.
 source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/status-copy
 install: copy the folder mods/status-copy into ~/.config/herdr-app/mods/status-copy
 place: none
-needs: [git, caffeinate (macOS) or systemd-inhibit (Linux) for keep-awake, ps, kill]
-shared_keys: [status-copy.awake]
+needs: [git, caffeinate (macOS) or systemd-inhibit (Linux) for keep-awake, ps, kill, ffmpeg and whisper-cpp with a transcription model and vad/ggml-silero-v6.2.0.bin in ~/.local/share/whisper-cpp (dictation on macOS)]
+shared_keys: [status-copy.awake, status-copy.inputFocus, status-copy.dictationTarget]
 reads_keys: [branch.switched]
-commands: [app.palette, mod.open branch-picker (popup), mod.open status-copy (its own keep-awake popup)]
+commands: [status-copy.dictate, app.palette, mod.open branch-picker (popup), mod.open status-copy (its own keep-awake popup)]
 ---
 
 ## What it does
@@ -15,7 +15,12 @@ Shows the active space's branch with ahead/behind counts, a machine or server ic
 
 A coffee button keeps the computer awake: its popup offers "Allow sleep", "While an agent is working" and 1, 2, 3 or 5 hours. The bar runs `caffeinate -ims -t <secs>` on macOS or `systemd-inhibit --what=idle:sleep sleep <secs>` on Linux, whichever is on PATH (neither: no button); the display may sleep. It runs it in agent mode while any agent's status is `working` (10-minute runs, renewed), in timed mode until the chosen time, with the time left next to the icon. The icon turns the "working" color while it runs.
 
+Click the mic in the status bar to record, then click it again to stop and transcribe. F5 in my-layout uses the same toggle. The status bar shows startup, a blinking red recording dot and audio level, recognition, or errors and no speech. Click the active status to cancel. ffmpeg emits a peak for each 125 ms of captured PCM; the mod samples it four times per second only while recording. The bar confirms recording after the first audio samples arrive. The result goes through the clipboard to the focused terminal or a focused input registered by the shared dictation helper, without submitting it. If the window lost focus, the pane changed or the agent is blocked, the result stays on the clipboard. Text inserts at the selection of the field where dictation started. Masked Jira credentials are excluded.
+
+Whisper uses local Silero voice activity detection before transcription. Recordings without speech leave the input and clipboard untouched. Put the [Whisper transcription model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-large-v3-turbo.bin) in `~/.local/share/whisper-cpp`. Download the VAD model from https://huggingface.co/ggml-org/whisper-vad to the path above.
+
 ## Files
+- voice.js: copy of the shared voice helper, using Whisper without Claude cleanup.
 - main.js: the status view, git status reads, keep-awake button, popup and caffeinate control.
 - icons/: branch.svg, monitor.svg, server.svg, coffee.svg, check.svg.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.

@@ -1,6 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify } from "herdr";
+
+import { Voice } from "./voice.js";
 
 // Keep the computer awake; the display may still sleep. macOS: `caffeinate -ims` (no idle, disk or on-power sleep);
 // Linux: `systemd-inhibit --what=idle:sleep` around a `sleep`. Neither found (no systemd, Windows): no button.
@@ -10,6 +12,16 @@ const KEEPERS = {
 };
 // The choice is shared state, so the menu popup (another copy of this mod) and the bar agree:
 // { mode: "off" | "agents" | "timed", until } — "agents": while any agent is working; "timed": until `until` (ms).
+const DICTATION_LABELS = {
+  starting: "Starting microphone…",
+  recording: "Recording",
+  recognizing: "Transcribing…",
+  empty: "No speech detected",
+  microphoneError: "Could not start microphone",
+  recognitionError: "Could not transcribe speech",
+  setup: "Dictation needs setup",
+};
+const DICTATION_RESULTS = new Set(["empty", "microphoneError", "recognitionError", "setup"]);
 const AWAKE = "status-copy.awake";
 const AWAKE_MENU = { width: 230, height: 204 };
 const AGENT_SPAN = 600; // s: one caffeinate in "agents" mode; a fresh one replaces it a minute before it ends
@@ -39,6 +51,16 @@ export default class WorkspaceStatus extends View {
   init(_props, cx) {
     this.menu = props()?.overlay ?? null; // opened as the keep-awake menu: only that, no git, no caffeinate
     if (this.menu) return;
+    this.dictationStatus = null;
+    this.voice = new Voice({
+      onText: (text, cx) => this.pasteDictation(text, cx),
+      onStatus: (phase, cx, level) => this.showDictation(phase, cx, level),
+    }, cx);
+    cx.spawn(async (cx) => {
+      for (;;) {
+        if (await nextCommand() === "dictate") this.toggleDictation(cx);
+      }
+    });
     // The caffeinate this bar runs: { pid, ends (ms) }. One left by a reload or crash is ended first.
     this.caff = null; this.label = null;
     let old = null; try { old = localStorage.getItem("caffPid"); } catch {}
@@ -98,7 +120,99 @@ export default class WorkspaceStatus extends View {
     });
   }
 
+  toggleDictation(cx) {
+    if (this.voice.state === "busy") return;
+    if (this.voice.state === "rec") { this.voice.stop(cx); return; }
+    this.startDictation(cx);
+  }
+
+  startDictation(cx) {
+    if (this.voice.state) return;
+    const target = focused();
+    // Contract with dictation-input.js: a native field can own focus while focused() reports the terminal.
+    this.dictationInput = shared("status-copy.inputFocus") ?? null;
+    if (this.dictationInput && !this.dictationInput.accepts) {
+      notify({ title: "Dictation", body: "Dictation is unavailable in this field.", level: "warning" });
+      return;
+    }
+    if (!this.dictationInput && target?.terminal && agents().some(a => a.address === (target.shown ?? target.terminal) && a.status === "blocked")) {
+      notify({ title: "Dictation", body: "The terminal is awaiting a decision.", level: "warning" });
+      return;
+    }
+    this.dictationTarget = target;
+    this.voice.start(cx);
+  }
+
+  showDictation(phase, cx, level = 0) {
+    if (this.dictationStatus?.phase === (phase ?? undefined) &&
+        (this.dictationStatus?.level ?? 0) === level) return;
+    const status = phase ? { phase, level } : null;
+    this.dictationStatus = status;
+    cx.notify();
+    if (DICTATION_RESULTS.has(phase)) {
+      cx.timer.after(2400, (cx) => {
+        if (this.dictationStatus === status) this.showDictation(null, cx);
+      });
+    }
+  }
+
+  dictationIndicator(t) {
+    const { phase, level } = this.dictationStatus;
+    const recording = phase === "recording";
+    const color = recording ? t.ansi1 : DICTATION_RESULTS.has(phase) ? t.blocked : t.accent;
+    const meter = h_flex().gap(2).items_center().h(16);
+    if (recording) {
+      for (let i = 0; i < 8; i++) {
+        meter.child(div().w(3).h(4 + i * 1.5).rounded(1).bg(i < level ? color : t.border));
+      }
+    }
+    return h_flex().id("dictation-status").h(20).gap(6).items_center().text_color(t.foreground)
+      .when(!DICTATION_RESULTS.has(phase), el => el.cursor_pointer().tooltip("Click to cancel dictation")
+        .on_click((_e, cx) => this.voice.cancel(cx)))
+      .child(div().id("dictation-dot").size(7).rounded(4).bg(color)
+        .when(recording, dot => dot.loop("opacity", { from: 1, to: 0.2, period: 1000 })))
+      .child(DICTATION_LABELS[phase])
+      .when(recording, el => el.child(meter));
+  }
+
+  micButton(t) {
+    const recording = this.voice.state === "rec";
+    return h_flex().id("dictation-mic").h(20).w(24).items_center().justify_center().rounded(5).cursor_pointer()
+      .text_color(recording ? t.ansi1 : t.muted).hover(s => s.bg(t.hover))
+      .tooltip(recording ? "Stop recording and transcribe" : "Start Whisper dictation")
+      .on_mouse_down("left", (_e, cx) => {
+        cx.stop_propagation();
+        this.toggleDictation(cx);
+      })
+      .child(svg("mods/status-copy/icons/mic.svg").size(13));
+  }
+
+  pasteDictation(text, cx) {
+    const target = this.dictationTarget;
+    const current = focused();
+    const input = shared("status-copy.inputFocus");
+    cx.write_to_clipboard(text);
+    if (this.dictationInput || input) {
+      if (window()?.active && input?.accepts && input.id === this.dictationInput?.id) {
+        setShared("status-copy.dictationTarget", input.id);
+        run(`${input.mod}.paste-dictation`);
+      } else {
+        notify({ title: "Dictation copied", body: "The focused field changed. Paste to insert the text." });
+      }
+      return;
+    }
+    if (!window()?.active || current?.space !== target?.space || current?.tab !== target?.tab ||
+        current?.pane !== target?.pane || current?.terminal !== target?.terminal || current?.shown !== target?.shown ||
+        (current?.terminal && agents().some(a => a.address === (current.shown ?? current.terminal) && a.status === "blocked"))) {
+      notify({ title: "Dictation copied", body: "Focus changed or the terminal is awaiting a decision. Paste to insert the text." });
+      return;
+    }
+    if (current?.terminal) run("terminal.paste");
+    else notify({ title: "Dictation copied", body: "Paste to insert the text into this field." });
+  }
+
   async close() {
+    await this.voice?.close();
     this.watchGen = (this.watchGen ?? 0) + 1;
     if (this.caff) await stop(this.caff.pid);
   }
@@ -232,7 +346,12 @@ export default class WorkspaceStatus extends View {
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agent${list.length === 1 ? "" : "s"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
-      .when(Boolean(this.keeper), (el) => el.child(this.awakeButton(t)))
+      .when(Boolean(this.voice.setup), el => el.child(div().id("dictation-setup").cursor_pointer()
+        .tooltip("Install the missing dictation dependencies, then click to check again")
+        .on_click((_e, cx) => this.voice.check(cx)).child("Dictation needs setup")))
+      .when(Boolean(this.dictationStatus), el => el.child(this.dictationIndicator(t)))
+      .child(h_flex().gap(2).items_center().child(this.micButton(t))
+        .when(Boolean(this.keeper), el => el.child(this.awakeButton(t))))
       .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
   }
 }

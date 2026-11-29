@@ -106,6 +106,24 @@ another mod is removed, cloned or updated.
 - **Clean up.** Long-lived work (watch loops, spawned processes, terminals) checks a generation or
   "live" flag so an old loop ends, and `close(cx)` stops anything that outlives the view.
 
+## Text inputs and dictation
+
+Use `DictationInputs` from `lib/dictation-input.js` for every new mod with editable text fields and
+for new fields in existing mods. Copy the helper into the mod folder, import it locally, and create
+one instance per view copy in `init` with `new DictationInputs("<mod-folder>", cx)`.
+
+Create the states through `this.dictation.input(options)`, `this.dictation.textarea(options)`, or
+`this.dictation.editor(options)`. Render them with the usual `Input`, `Textarea`, or `Editor`.
+The helper tracks input focus and inserts dictation at the cursor or selection without submitting.
+Use `input(options, false)` for masked credentials so dictation cannot paste into the field or fall
+through to a terminal. Read-only editors are excluded automatically.
+
+Call `this.dictation?.clear()` when the view closes. Use `this.dictation.release(state)` for fields
+that are explicitly released. The helper shares focus with `status-copy` through the documented
+`status-copy.inputFocus` and `status-copy.dictationTarget` keys. Verify new fields with dictation
+while a terminal is selected, since `focused()` can still report that terminal when an input has
+the keyboard.
+
 ## Documentation: every mod has a MOD.md
 
 Anyone (or any AI agent) taking a mod must see where to clone it from and what it does without reading

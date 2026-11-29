@@ -7,7 +7,7 @@ place: none
 needs: [sh, git, find (filter outside git), rg (content search; grep without it), uv (uvx fetches jedi on first use; Python go-to-definition only), curl (web images in Markdown), xdg-open (the menu's Open, Linux only)]
 shared_keys: [files-copy.open, files-copy.exclude, files-copy.place, files-copy.nav]
 reads_keys: [wb.diff.request (root of the focused diff tab; optional)]
-commands: [tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close, overlay mod files-copy (copy menu, save dialog)]
+commands: [files-copy.paste-dictation, tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close, overlay mod files-copy (copy menu, save dialog)]
 ---
 
 ## What it does
@@ -185,3 +185,5 @@ monospace font at 0.6 em (JetBrains Mono, Menlo, SF Mono); a tab character is dr
 - The tree refreshes by itself (watch, every 10 s) only while the window is focused, and waits 5× the length of a load slower than 0.5 s (at most 60 s); the search's re-run on file changes waits for focus too, and the open file's disk check pauses while the window is not visible.
 - The mouse's back and forward buttons in the file tab work as ⌘[ / ⌘]. A ⌘-clicked terminal link may end in `:12`, `:12:5`, `:12-20` or `#L12-L20`.
 - Back / forward (mouse buttons, ⌘[ / ⌘], the header arrows) steps through every place the viewer showed: files opened from the tree, search or a terminal link, and go-to-definition jumps (the last 50). The mouse buttons over the side panel do the same for the space's viewer (`files-copy.nav`). Mouse back with no earlier place closes the viewer (not the space's only tab); ⌘[ and the arrow do not.
+
+Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

@@ -1,8 +1,8 @@
+import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, TextView, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, TextView, Input } from "gpui-base";
 import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared, window, setShared } from "herdr";
 import { modelFor, runModel, describe, USE, PROJECT } from "./ai.js";
-import { Voice, asQuery } from "./voice.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
 
 // Past agent sessions (Claude, Codex, OpenCode, ...) from human-history (`human-history`, github.com/gandriyko/human-history).
@@ -267,7 +267,10 @@ const day = (iso, time = false) => {
 };
 
 export default class History extends View {
+  close() { this.dictation?.clear(); }
+
   init(_props, cx) {
+    this.dictation = new DictationInputs("history", cx);
     this.bin = BIN; this.found = false;
     // Conversations drawn as GitHub does. No pictures: a transcript is agent output, and fetching its URLs
     // could send data out. Links open only with ⌘ held (see detail).
@@ -285,7 +288,7 @@ export default class History extends View {
         : [...md.matchAll(/\[[^\]]*\]\([^)\s]+\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s<>)\]]+/g)]
           .reduce((v, l) => v.highlight_range(l.index, l.index + l[0].length, theme().accent + "40"), view),
     });
-    // A conversation's tab (openConversation): no list, search, voice or timers.
+    // A conversation's tab (openConversation): no list, search or timers.
     this.tab = props()?.session ?? null;
     if (this.tab) {
       this.open = { session: this.tab, messages: [], shown: PAGE, loading: true };
@@ -297,18 +300,12 @@ export default class History extends View {
     // human-history -s: titles only, or prompts + answers; "ai": a question for Claude instead of a search.
     const scope = localStorage.getItem("scope");
     this.scope = scope === "title" || scope === "ai" ? scope : "both";
-    // Mic button (voice.js): the text goes into the box in use and waits for Enter, nothing runs on its own.
-    // ++seq drops the debounced search the box's "change" would start.
-    this.voice = new Voice({ icons: { mic: "mods/history/icons/mic.svg", spin: "mods/history/icons/refresh.svg" }, onText: (text, cx) => {
-      const box = this.scope === "ai" ? this.question : this.search;
-      box.set_value(this.scope === "ai" ? text : asQuery(text)); this.seq++; box.focus(); cx.notify();
-    } }, cx);
     this.ai = null; this.aiSeq = 0; // { q, loading, answer, sessions, error, cost, turns } of the last question
-    this.question = InputState.new({ placeholder: "Ask about past sessions, press Enter" });
+    this.question = this.dictation.input({ placeholder: "Ask about past sessions, press Enter" });
     this.question.on("submit", (_e, cx) => this.ask(cx));
     this.where = undefined; // the folder the results were asked for; render re-asks when the space moves
     // Opened as a dialog with props().query (the jira mod passes a task key): start with that search.
-    this.search = InputState.new({ value: String(props()?.query ?? ""), placeholder: "Search sessions" });
+    this.search = this.dictation.input({ value: String(props()?.query ?? ""), placeholder: "Search sessions" });
     this.search.on("change", (_e, cx) => {
       const seq = ++this.seq;
       cx.timer.after(250, (cx) => { if (seq === this.seq) this.find(cx); });
@@ -350,7 +347,6 @@ export default class History extends View {
   }
 
   // The panel goes: a running recording stops.
-  async close() { await this.voice?.close(); }
 
   // PATH first, then ~/.cargo/bin; this.bin is what every call runs, this.found says one of them exists.
   async locate() {
@@ -634,7 +630,6 @@ export default class History extends View {
       .when(embedded, (e) => e.border_t(1)).when(!embedded, (e) => e.rounded(10).border_1())
       // Not in a dialog (its own, or the block in jira's): the conversation tab would open behind it.
       .when(!embedded && !props()?.overlay, (e) => e.on_mouse_down("back", () => navConversation(-1)).on_mouse_down("forward", () => navConversation(1)))
-      .on_mouse_up("left", (_e, cx) => this.voice?.up(cx)) // hold-to-talk: a release anywhere in the panel ends the recording
       .child(h_flex().h(42).flex_none().px(14).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().text_size(13).child("History"))
         .when(!open, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(String(aiMode ? this.ai?.sessions.length ?? 0 : this.results.length))))
@@ -655,23 +650,19 @@ export default class History extends View {
         .child(div().id("search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .child(Input.new(aiMode ? this.question : this.search).h_full().text_size(13).text_color(t.foreground)))
-        .child(this.voice.button(t))
         .child(iconSegment("scope", [
           ["both", "messages", "Search prompts and answers"],
           ["title", "title", "Search session titles only"],
           ["ai", "sparkles", "Ask Claude about past sessions (Enter sends the question)"]]))))
-      // While the mic works, its state replaces the project line: how to finish, or that recognition runs.
-      .when(!open && Boolean(this.voice.state), (e) => e.child(this.voice.status(t)))
-      .when(!open && !this.voice.state && Boolean(this.where), (e) => e.child(div().flex_none().px(10).pt(6).truncate().text_size(12).text_color(t.dim)
+      .when(!open && Boolean(this.where), (e) => e.child(div().flex_none().px(10).pt(6).truncate().text_size(12).text_color(t.dim)
         .child(this.where.replace(/^\/Users\/[^/]+/, "~"))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id(open ? `session-${open.session.key}` : "results").absolute().inset_0().overflow_y_scroll().p(6).gap(2)
           .when(Boolean(open), (e) => e.child(this.detail(t, cx)))
           .when(!open && this.missing, (e) => e.child(this.installHint(t)))
-          .when(!open && !this.missing && Boolean(this.voice.setup), (e) => e.child(this.voice.setupCard(t)))
-          .when(!open && !this.missing && !this.voice.setup && Boolean(empty), (e) => e.child(div().p(8).text_color(this.error ? t.ansi1 : t.dim).child(empty)))
-          .when(!open && !this.missing && !this.voice.setup && aiMode, (e) => e.child(this.aiView(t)))
-          .when(!open && !this.voice.setup && !aiMode, (e) => e.children(this.results.map((s) => this.row(s, t)))))
+          .when(!open && !this.missing && Boolean(empty), (e) => e.child(div().p(8).text_color(this.error ? t.ansi1 : t.dim).child(empty)))
+          .when(!open && !this.missing && aiMode, (e) => e.child(this.aiView(t)))
+          .when(!open && !aiMode, (e) => e.children(this.results.map((s) => this.row(s, t)))))
         .child(Scrollbar.vertical(open ? `session-${open.session.key}` : "results").absolute().inset_0()));
   }
 }

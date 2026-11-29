@@ -1,7 +1,8 @@
+import { DictationInputs } from "./dictation-input.js";
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, HoverCard } from "gpui-base";
+import { v_flex, h_flex, Input, HoverCard } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline } from "./headline.js";
@@ -103,6 +104,7 @@ function openBoard() {
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu || props()?.filterMenu) return;
+    this.dictation = new DictationInputs("agents-copy", cx);
     this.live = true;
     this.placesKey = "";
     this.folded = new Set();
@@ -129,7 +131,7 @@ export default class Agents extends View {
     this.expandBusy = false;
     this.expandAgain = false;
     this.lastMsg = null; // { address, loading?, failed?, msg } for the open card; dropped on collapse
-    this.search = InputState.new({ placeholder: "Search agents" });
+    this.search = this.dictation.input({ placeholder: "Search agents" });
     this.search.on("change", (_e, cx) => {
       this.q = this.search.value().trim().toLowerCase();
       cx.notify();
@@ -145,6 +147,7 @@ export default class Agents extends View {
   }
 
   close(cx) {
+    this.dictation?.clear();
     this.live = false;
     this.search?.release();
   }
@@ -152,8 +155,9 @@ export default class Agents extends View {
   // Opens the search box and focuses it, or closes and clears it.
   toggleSearch(cx) {
     this.searchOpen = !this.searchOpen;
-    if (this.searchOpen) this.search.focus();
+    if (this.searchOpen) cx.timer.after(0, () => { if (this.searchOpen) this.search.focus(); });
     else {
+      this.search.blur();
       this.search.set_value("");
       this.q = "";
     }

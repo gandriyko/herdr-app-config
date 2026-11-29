@@ -7,7 +7,7 @@ place: none
 needs: [git]
 shared_keys: [files-copy.open (files-copy's request, written by the Open in Files button)]
 reads_keys: [wb.diff.request (written by the Changes panel), changes-copy.nav (written by the Changes panel: mouse back / forward)]
-commands: [tab.close, tab.new / tab.select / tab.rename (files-copy's file tab)]
+commands: [wb-diff.paste-dictation, tab.close, tab.new / tab.select / tab.rename (files-copy's file tab)]
 ---
 
 ## What it does
@@ -27,3 +27,5 @@ localStorage keys `wb-diff.wrap` ("1" when line wrap is on; the old `wrap` key i
 ## Notes
 No polling: render() notices a newer `wb.diff.request` (shared state changes rerun it) and schedules the load with a one-shot timer. `wb.diff.request` is a documented contract with changes-copy (writer); optional where read, works without a request (shows nothing). Caps: 300 files, 20000 lines per file, 100000 lines in all (files past it show a note); git calls time out at 60 s. File texts read for revealing are dropped on the next load. Esc closes the tab.
 - The mouse's back and forward buttons step through the files shown before in this tab (the last 20). Back with no earlier file closes the diff (not the space's only tab).
+
+Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

@@ -1,3 +1,4 @@
+import { DictationInputs } from "./dictation-input.js";
 // PhpStorm/Zed-style diff, opened as a tab in the main area when a changed file is clicked in the
 // Changes panel. The panel sends { root, on, path, against, files, ... } through props (first open) and
 // shared("wb.diff.request") (later clicks), so one diff tab serves the space. All listed files are shown
@@ -5,7 +6,7 @@
 // only scrolls to it. Side-by-side or unified rows; hunk separators reveal more context lines.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Input } from "gpui-base";
 import { highlight, languageFor } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { props, shared, setShared, spaces, panes, theme, settings, exec, readTextFile, run, notify, appHome } from "herdr";
@@ -177,6 +178,8 @@ function palette(t, prev) {
 }
 
 export default class DiffView extends View {
+  close() { this.dictation?.clear(); }
+
   // The tab on screen, if it is a diff tab (it holds a wb-diff pane); else null. Asked at the moment of use:
   // a tab id remembered at start is the wrong one when the tab was made while another was shown.
   shownTab() {
@@ -185,6 +188,7 @@ export default class DiffView extends View {
   }
 
   init(_props, cx) {
+    this.dictation = new DictationInputs("wb-diff", cx);
     // contract: wb.diff.request is written by changes-copy; optional, falls back to null (nothing shown) when missing
     this.req = props()?.path ? props() : shared("wb.diff.request") ?? null;
     this.mode = "diff"; // "diff": hunks with context; "file": whole files, changes highlighted
@@ -210,7 +214,7 @@ export default class DiffView extends View {
     // Find bar (always shown; ⌘F focuses it, Esc clears it): list = hits { i: row, side, a, b, k } in row order, cur = the current one, fmap = "row:side" → its hits.
     this.find = { open: true, q: "", list: [], cur: 0, capped: false, rows: null, case: false, word: false, regex: false, bad: false };
     try { Object.assign(this.find, JSON.parse(localStorage.getItem("wb-diff.find") ?? "{}")); } catch {} this.fmap = null;
-    this.findInput = InputState.new({ placeholder: "Find in diff" });
+    this.findInput = this.dictation.input({ placeholder: "Find in diff" });
     this.findInput.on("change", (_e, cx) => { this.find.q = this.findInput.value(); this.find.cur = 0; this.runFind(cx, true); });
     this.findInput.on("submit", (e, cx) => this.stepFind(e?.shift ? -1 : 1, cx));
     this.handle = cx.focus_handle();

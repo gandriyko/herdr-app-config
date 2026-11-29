@@ -7,7 +7,7 @@ place: none
 needs: [git]
 shared_keys: [branch.switched]
 reads_keys: []
-commands: []
+commands: [branch-picker.paste-dictation]
 ---
 
 ## What it does
@@ -28,3 +28,5 @@ Opened as an overlay behind the status bar branch. Shows local branches grouped 
 - Draws at most 100 branches per section, Local and Remote (render deadline), with a "… N more" row; the rest are reached by the filter. The newest 2000 remote branches are kept for the filter.
 - `branch.switched` is a documented contract with status-copy (also written by changes-copy); optional where read.
 - The command palette has a "Switch branch" entry; opened that way it is for the shown space.
+
+Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.
