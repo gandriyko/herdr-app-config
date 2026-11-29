@@ -4,10 +4,10 @@ summary: File tree (clone of files) that opens a file in its own tab to view or 
 source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/files-copy
 install: copy the folder mods/files-copy into ~/.config/herdr-app/mods/files-copy
 place: none
-needs: [sh, git, find (filter outside git), rg (content search; grep without it), uv (uvx fetches jedi on first use; Python go-to-definition only), curl (web images in Markdown)]
+needs: [sh, git, find (filter outside git), rg (content search; grep without it), uv (uvx fetches jedi on first use; Python go-to-definition only), curl (web images in Markdown), xdg-open (the menu's Open, Linux only)]
 shared_keys: [files-copy.open, files-copy.exclude, files-copy.place, files-copy.nav]
 reads_keys: [wb.diff.request (root of the focused diff tab; optional)]
-commands: [tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close]
+commands: [tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close, overlay mod files-copy (copy menu, save dialog)]
 ---
 
 ## What it does
@@ -63,7 +63,7 @@ beside a terminal (`pane.split` right of the tab it was opened from, the request
 closes its tab; in a pane the button reads "As tab" and does the reverse. The last move is remembered (shared
 `files-copy.place`): after "As pane", a file opened from the panel when the space has no viewer opens as a pane right of
 the shown tab's focused terminal (a tab when that tab has no terminal). Either way it stays the space's one viewer: the panel's
-clicks select its tab, and a tab with terminals keeps its name. A click on the path in the header puts the file's full path on the clipboard ("Copied" shows for 1.5 s). Edit from the rendered view opens the editor.
+clicks select its tab, and a tab with terminals keeps its name. A click on the path in the header puts the file's full path on the clipboard ("Copied" shows for 1.5 s). A double click on a file row in the tree or the filtered tree also opens the file in the default app (as the menu's Open below). A right click on that path, on a file or folder row (tree, filtered tree) or on a search result opens a popup: Open (in the system's default app: `open` on macOS, `xdg-open` on Linux; a folder opens in the file manager; absent for another machine's files and on Windows), Copy name, Copy relative path (to the panel's folder; absent for a file outside it), Copy full path (↑/↓, Enter, Esc; a failed Open posts a notification). Edit from the rendered view opens the editor.
 
 Header buttons are icons with tooltips: search, revert, auto-save, Markdown split, save, the mode group
 (eye = Preview, page = View, pen = Edit), pane/tab move, close. Find in file: the search icon (or ⌘F) shows a find row
@@ -153,6 +153,7 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - main.js: the panel (tree), the file tab (same class, opened with props) and go-to-definition (the jedi
   script is the `GOTO` string, so it also runs on remote machines).
 - open.js: `openFile(req)`, the one-tab-per-space opening shared by the panel, its search and link.js.
+- copy.js: the right-click open / copy menu (`copyMenu` opens it, `CopyMenu` draws it).
 - search.js: the panel's search in files (`SearchView`: show/hide/render called by main.js) and its rg/grep output parser.
 - link.js: the terminal link handler (`handleLink`); mod.json's `link_handlers` rule picks the paths it gets.
 - highlight.js: per-line syntax highlighter for the Python view (copy of `lib/highlight.js`; edit it there and run `scripts/sync-lib`).

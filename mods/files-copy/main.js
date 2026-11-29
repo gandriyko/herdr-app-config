@@ -9,6 +9,7 @@ import { Markdown, mdVisible, editorColors, editorSyntax, mixHex } from "./markd
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { REQUEST, PLACE, openFile, NAV, navigate } from "./open.js";
 import { SearchView } from "./search.js";
+import { CopyMenu, copyMenu, openExternal } from "./copy.js";
 
 const PY = languageFor("x.py");
 // ponytail: CHAR_W assumes a monospace font at 0.6 em (JetBrains Mono, Menlo, SF Mono); another font puts the underline off.
@@ -100,6 +101,7 @@ async function directory(path, on) {
 export default class Files extends View {
   init(_props, cx) {
     const p = props();
+    if (p?.copy) { this.copyMenu = new CopyMenu(p, cx); return; } // the right-click copy menu
     if (p?.unsaved) { this.saving = false; this.saveError = null; return; } // the "Save changes?" dialog
     if (p?.path) { // the file tab
       this.tab = true; this.back = []; this.fwd = []; this.space = p.space ?? null;
@@ -368,10 +370,17 @@ export default class Files extends View {
 
   row(path, name, dir, open, depth, t, cur = false) {
     const mark = this.marks[`${this.root}/${path}`], dim = this.isIgnored(path, dir);
-    return h_flex().id(`file-${path}`).when(dim, el => el.text_color(t.dim)).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
+    return h_flex().id(`file-${path}`).when(dim, el => el.text_color(t.dim).opacity(0.5)).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
       .when(!dir && path === this.file && !cur, el => el.bg(t.hover))
       .when(cur, el => el.bg(t.selected))
-      .on_click((_e, cx) => dir ? (!this.query && this.toggle(path, cx)) : this.pick(path, cx))
+      // A double click on a file also opens it in its default app (the first click has opened it in the viewer).
+      .on_click((e, cx) => {
+        if (dir) return !this.query && this.toggle(path, cx);
+        if (e.click_count !== 2) return this.pick(path, cx);
+        const full = `${this.root.replace(/\/+$/, "")}/${path}`;
+        if (!this.on) cx.spawn(() => openExternal(full));
+      })
+      .on_mouse_down("right", () => copyMenu(this.root, path, this.on))
       .child(dir ? svg(`mods/files-copy/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
       .child(svg(`mods/files-copy/${dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(dim ? t.dim : t.muted))
       .child(div().flex_1().min_w(0).truncate().child(name))
@@ -1169,7 +1178,8 @@ export default class Files extends View {
         // A click on the path copies the file's full path (green for 1.5 s).
         .child(h_flex().flex_1().min_w(0).child(div().id("files-copy-path").min_w(0).truncate().text_size(12).cursor_pointer()
           .text_color(this.copied ? t.ansi2 : t.dim).hover(s => s.text_color(this.copied ? t.ansi2 : t.foreground))
-          .tooltip(this.copied ? "Copied" : "Click to copy the full path")
+          .tooltip(this.copied ? "Copied" : "Click to copy the full path, right-click to open or copy")
+          .on_mouse_down("right", () => copyMenu(this.req.root, path, this.req.on))
           .on_click((_e, cx) => {
             cx.write_to_clipboard(this.full(path)); this.copied = true; cx.notify();
             cx.timer.after(1500, acx => { this.copied = false; acx.notify(); });
@@ -1218,6 +1228,7 @@ export default class Files extends View {
     // until the file is opened again (its syntax is fixed when it is made).
     const themeKey = [t.foreground, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join();
     if (themeKey !== this.themeKey) { this.themeKey = themeKey; this.spans = []; }
+    if (this.copyMenu) return this.copyMenu.render();
     if (props()?.unsaved) return this.saveDialog(t);
     if (this.tab) { this.pickRequest(cx); this.pickNav(cx); return this.renderTab(t, cx); }
     const k = key();
