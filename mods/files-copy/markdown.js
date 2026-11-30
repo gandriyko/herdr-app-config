@@ -20,47 +20,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec, appHome, settings, agents, spaces, run, notify } from "herdr";
-import { highlight, languageFor } from "./highlight.js";
-
-// The editor's colours, all from the theme. Keys it isn't given fall back to its built-in dark palette, whatever the theme,
-// so every key is set.
-export const editorSyntax = (t) => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1,
-  constant: t.ansi6, operator: t.md_keyword ?? t.ansi6, boolean: t.ansi3, "string.escape": t.ansi6, variable: t.foreground, punctuation: t.foreground,
-  // Markdown keys, in the own view's colours (mdLine in lib/highlight.js)
-  heading: t.ansi4, code: t.ansi2, strong: t.ansi5, emphasis: t.ansi5, link: t.ansi4, quote: t.dim, list: t.ansi6 });
-// The own view matches the editor (read off screenshots of both views): operators and the words and/or/not/new in its
-// operator colour, true/false in its boolean colour, null/None in ansi6, this/self plain, a Capitalised name or a member after "." plain
-// unless it is a built-in type or follows `class`. highlight.js can't tell those apart, so its pieces are adjusted here.
-const BUILTIN_TYPES = new Set(["int", "str", "float", "bool", "list", "dict", "set", "tuple", "bytes", "object", "string", "number", "boolean", "void", "any"]);
-const CODE_EXT = /\.(js|jsx|mjs|cjs|ts|tsx|py|go|rs|java|c|h|cpp|hpp|cs|php|rb|kt|swift|sh|zsh|bash)$/i;
-export function editorColors(pieces, t, path) {
-  const code = CODE_EXT.test(path), py = /\.py$/i.test(path), typed = /\.(py|ts|tsx)$/i.test(path), out = [];
-  const { operator: OP_COLOR, boolean: BOOL_COLOR } = editorSyntax(t);
-  let before = "";
-  const add = (text, color) => { if (text) out.push({ text, color }); };
-  for (const sp of pieces) {
-    const w = sp.text.trim();
-    if (/^(true|false|True|False)$/.test(w)) add(sp.text, BOOL_COLOR);
-    else if (/^(null|undefined|None|nil)$/.test(w)) add(sp.text, t.ansi6);
-    else if (/^(this|self|cls)$/.test(w)) add(sp.text, undefined);
-    else if (code && /^(and|or|not|new)$/.test(w)) add(sp.text, OP_COLOR);
-    else if (sp.color && sp.color === t.ansi3) { // highlight.js's "type or member" colour, here remapped to ansi3
-      add(sp.text, BUILTIN_TYPES.has(w) || (/\bclass\s*$/.test(before) && !before.endsWith(".")) ? t.ansi3 : undefined);
-    }
-    else if (py && sp.color === t.ansi2 && /^("""|''').*\1?$/.test(w)) { // a one-line docstring: quotes plain, text as a comment
-      const q = w.slice(0, 3), end = w.length > 5 && w.endsWith(q) ? q : "";
-      add(q, undefined); add(w.slice(3, w.length - end.length), t.dim); add(end, undefined);
-    }
-    else if (!sp.color && code) {
-      // types in annotations (Python, TypeScript) as the editor colours them
-      const parts = sp.text.split(typed ? /([+\-*/%=<>!&|^~?]+|\b(?:int|str|float|bool|list|dict|set|tuple|bytes|object|string|number|boolean|void|any)\b)/ : /([+\-*/%=<>!&|^~?]+)/);
-      for (const part of parts) add(part, /^[+\-*/%=<>!&|^~?]+$/.test(part) && part !== "->" ? OP_COLOR : typed && BUILTIN_TYPES.has(part) ? t.ansi3 : undefined);
-    }
-    else add(sp.text, sp.color);
-    before += sp.text;
-  }
-  return out;
-}
+import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
 
 // A theme may name GitHub's own colours for rendered Markdown (md_code, md_note…md_caution, md_comment, md_keyword,
 // md_string, md_constant, md_function, md_tag: themes/github-*.json); without them the theme's palette draws it.
@@ -548,9 +508,14 @@ export class Markdown {
   // A fenced code block like GitHub's: a shaded box, the theme's syntax colours (as in View), a copy button.
   mdCode(b, key, t, cx) {
     const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`, p = codePalette(t, b.lang);
-    const rows = b.code.split("\n").map(line => h_flex().whitespace_nowrap().min_h(this.size * 0.85 * 1.45)
-      .children((lang ? editorColors(highlight(line, lang, { ...p, ansi3: p.ansi1, ansi6: p.ansi3 }), p, path) : [{ text: line }])
-        .map(sp => div().when(Boolean(sp.color), e => e.text_color(sp.color)).child(sp.text || " "))));
+    let open = null; // a docstring that runs over lines
+    const rows = b.code.split("\n").map(line => {
+      const at = open;
+      open = nextOpen(line, lang, at);
+      return h_flex().whitespace_nowrap().min_h(this.size * 0.85 * 1.45)
+        .children((lang ? editorHighlight(line, lang, p, path, at) : [{ text: line }])
+          .map(sp => div().when(Boolean(sp.color), e => e.text_color(sp.color)).child(sp.text || " ")));
+    });
     const copied = this.copied === key;
     return div().relative().mb(16).ml(b.indent ? 24 : 0).rounded(6).bg(t.md_code ?? mixHex(t.foreground, t.background, 0.05))
       .child(div().id(`${this.host.mod}-md-code-${key}`).overflow_x_scrollbar().p(16)

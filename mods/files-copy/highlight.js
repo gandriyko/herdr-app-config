@@ -1,5 +1,6 @@
-// Simple per-line syntax highlighter for diff and file rows (no multi-line state).
-// Copy of lib/highlight.js (wb-diff, files-copy): edit lib/highlight.js, then run scripts/sync-lib.
+// Simple per-line syntax highlighter for diff and file rows. The only state carried between lines is an open
+// triple-quoted string (Python docstrings): nextOpen() gives it, highlight() takes it.
+// Copy of lib/highlight.js (wb-diff, files-copy, prs, history): edit lib/highlight.js, then run scripts/sync-lib.
 // Three modes: "code" (C-like, PHP, Python, shell, HCL, SQL...), "markup" (HTML,
 // XML, Twig, Vue/PHP templates) and "css" (CSS, SCSS, Less, Stylus).
 // Mixed files (vue, php, html) pick per line: a line starting with a tag is markup.
@@ -19,7 +20,8 @@ const TWIG_KW = "if elseif else endif for endfor in block endblock extends inclu
 const code = (o) => ({ mode: "code", line: ["//"], block: true, keywords: kw(C_KW), types: CAPS, ...o });
 const JS = code({ keywords: kw(JS_KW) });
 const PHP = code({ line: ["//", "#"], keywords: kw(PHP_KW), vars: true, ci: true });
-const PY = code({ line: ["#"], block: false, keywords: kw(PY_KW) });
+// triple: """…""" / '''…''' may span lines and are drawn as docstrings; tick: false, a backtick is no quote.
+const PY = code({ line: ["#"], block: false, keywords: kw(PY_KW), triple: true, tick: false });
 const SH = code({ line: ["#"], block: false, keywords: kw(SH_KW), types: NONE, vars: true });
 const HCL = code({ line: ["#", "//"], keywords: kw(HCL_KW), types: NONE });
 const SQL = code({ line: ["--", "#"], keywords: kw(SQL_KW), types: NONE, ci: true });
@@ -58,11 +60,34 @@ export function languageFor(path) {
   return LANGS[ext] ?? null;
 }
 
-// Pieces [{text, color}] merged when neighbours share a color.
-function push(out, text, color) {
+// Pieces [{text, color, doc?}] merged when neighbours share a color (and both are, or aren't, a docstring).
+function push(out, text, color, doc = false) {
   if (!text) return;
   const last = out[out.length - 1];
-  if (last && last.color === color) last.text += text; else out.push({ text, color });
+  if (last && last.color === color && Boolean(last.doc) === doc) last.text += text;
+  else out.push(doc ? { text, color, doc } : { text, color });
+}
+
+// Index just past the closing quote `q` at or after i, or -1 when the line ends first.
+function closeAt(text, i, q) {
+  for (; i < text.length; i++) { if (text[i] === "\\") i++; else if (text.startsWith(q, i)) return i + q.length; }
+  return -1;
+}
+
+/** The triple quote still open at the end of `text` (null when none), given the one open at its start. */
+export function nextOpen(text, lang, open = null) {
+  if (!lang?.triple) return null;
+  let i = 0;
+  if (open) { i = closeAt(text, 0, open); if (i < 0) return open; }
+  while (i < text.length) {
+    const c = text[i];
+    if (lang.line.some((m) => text.startsWith(m, i))) return null;
+    if (c !== '"' && c !== "'") { i++; continue; }
+    const q = c.repeat(3), tri = text.startsWith(q, i), e = closeAt(text, i + (tri ? 3 : 1), tri ? q : c);
+    if (e < 0) return tri ? q : null;
+    i = e;
+  }
+  return null;
 }
 
 // Splits a line into code and comment segments, skipping markers inside quotes.
@@ -79,7 +104,7 @@ function segments(text, lang) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote) { if (c === "\\") i++; else if (c === quote) quote = null; continue; }
-    if (c === '"' || c === "'" || c === "`") { quote = c; continue; }
+    if (c === '"' || c === "'" || (c === "`" && lang.tick !== false)) { quote = c; continue; }
     if (lang.line.some((m) => text.startsWith(m, i))) {
       // "#" as a comment only where it can't be a PHP attribute (#[...]) or a CSS color.
       if (text[i] === "#" && text[i + 1] === "[") continue;
@@ -98,9 +123,15 @@ function segments(text, lang) {
   return segs;
 }
 
-const CODE_TOKEN = /(\s+)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|(\b0x[0-9a-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}?)|(@[A-Za-z_][\w.]*)|(<\?php|<\?=|\?>)|([A-Za-z_][A-Za-z0-9_]*)|(.)/g;
+const CODE_TOKEN = /(\s+)|("""(?:[^\\]|\\.)*?(?:"""|$)|'''(?:[^\\]|\\.)*?(?:'''|$)|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|(\b0x[0-9a-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}?)|(@[A-Za-z_][\w.]*)|(<\?php|<\?=|\?>)|([A-Za-z_][A-Za-z0-9_]*)|(.)/g;
 
-function codeLine(text, lang, t, out) {
+function codeLine(text, lang, t, out, open) {
+  if (open && lang.triple) { // the line starts inside a triple-quoted string: up to its close (or all of it) is that string
+    const e = closeAt(text, 0, open);
+    push(out, e < 0 ? text : text.slice(0, e), t.ansi2, true);
+    if (e < 0) return;
+    text = text.slice(e);
+  }
   for (const seg of segments(text, lang)) {
     if (seg.comment) { push(out, seg.text, t.dim); continue; }
     const s = seg.text;
@@ -108,6 +139,8 @@ function codeLine(text, lang, t, out) {
     let m;
     while ((m = CODE_TOKEN.exec(s))) {
       const [all, ws, str, num, variable, deco, tag, word] = m;
+      if (str?.[0] === "`" && lang.tick === false) { push(out, "`", null); CODE_TOKEN.lastIndex = m.index + 1; continue; }
+      if (lang.triple && /^("""|''')/.test(str ?? "")) { push(out, all, t.ansi2, true); continue; }
       let color = null;
       if (ws) color = null;
       else if (str) color = t.ansi2;
@@ -186,8 +219,8 @@ function mdLine(text, t, out) {
   while ((m = re.exec(text))) push(out, m[0], m[1] ? t.ansi2 : m[2] ? t.ansi5 : m[3] ? t.ansi4 : null);
 }
 
-/** Returns [{text, color}] for one line; colors are theme-derived. */
-export function highlight(text, lang, t) {
+/** Returns [{text, color, doc?}] for one line; colors are theme-derived. `open`: nextOpen() of the line before. */
+export function highlight(text, lang, t, open = null) {
   if (!lang) return [{ text, color: null }];
   const out = [];
   if (lang.mode === "md") mdLine(text, t, out);
@@ -197,6 +230,50 @@ export function highlight(text, lang, t) {
     else codeLine(text, lang.inner ?? JS, t, out);
   } else if (lang.mode === "markup") markupLine(text, lang, t, out);
   else if (lang.mixed && /^\s*<(?!\?)[\/!A-Za-z]/.test(text)) markupLine(text, { twig: false }, t, out);
-  else codeLine(text, lang, t, out);
+  else codeLine(text, lang, t, out, open);
   return out.length ? out : [{ text: text || " ", color: null }];
 }
+
+// The editor's colours, all from the theme. Keys it isn't given fall back to its built-in dark palette, whatever the theme,
+// so every key is set.
+export const editorSyntax = (t) => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1,
+  constant: t.ansi6, operator: t.md_keyword ?? t.ansi6, boolean: t.ansi3, "string.escape": t.ansi6, variable: t.foreground, punctuation: t.foreground,
+  // Markdown keys, in the own view's colours (mdLine above)
+  heading: t.ansi4, code: t.ansi2, strong: t.ansi5, emphasis: t.ansi5, link: t.ansi4, quote: t.dim, list: t.ansi6 });
+// The own view matches the editor (read off screenshots of both views): operators and the words and/or/not/new in its
+// operator colour, true/false in its boolean colour, null/None in ansi6, this/self plain, a Capitalised name or a member after "." plain
+// unless it is a built-in type or follows `class`. highlight() can't tell those apart, so its pieces are adjusted here.
+const BUILTIN_TYPES = new Set(["int", "str", "float", "bool", "list", "dict", "set", "tuple", "bytes", "object", "string", "number", "boolean", "void", "any"]);
+const CODE_EXT = /\.(js|jsx|mjs|cjs|ts|tsx|py|go|rs|java|c|h|cpp|hpp|cs|php|rb|kt|swift|sh|zsh|bash)$/i;
+export function editorColors(pieces, t, path) {
+  const code = CODE_EXT.test(path), typed = /\.(py|ts|tsx)$/i.test(path), out = [];
+  const { operator: OP_COLOR, boolean: BOOL_COLOR } = editorSyntax(t);
+  let before = "";
+  const add = (text, color) => { if (text) out.push({ text, color }); };
+  for (const sp of pieces) {
+    const w = sp.text.trim();
+    if (sp.doc) { // a docstring (or its part on this line): quotes plain, text as a comment
+      const q = /^("""|''')/.exec(sp.text)?.[0] ?? "", rest = sp.text.slice(q.length), end = /("""|''')$/.exec(rest)?.[0] ?? "";
+      add(q, undefined); add(rest.slice(0, rest.length - end.length), t.dim); add(end, undefined);
+    }
+    else if (/^(true|false|True|False)$/.test(w)) add(sp.text, BOOL_COLOR);
+    else if (/^(null|undefined|None|nil)$/.test(w)) add(sp.text, t.ansi6);
+    else if (/^(this|self|cls)$/.test(w)) add(sp.text, undefined);
+    else if (code && /^(and|or|not|new)$/.test(w)) add(sp.text, OP_COLOR);
+    else if (sp.color && sp.color === t.ansi3) { // highlight()'s "type or member" colour, here remapped to ansi3
+      add(sp.text, BUILTIN_TYPES.has(w) || (/\bclass\s*$/.test(before) && !before.endsWith(".")) ? t.ansi3 : undefined);
+    }
+    else if (!sp.color && code) {
+      // types in annotations (Python, TypeScript) as the editor colours them
+      const parts = sp.text.split(typed ? /([+\-*/%=<>!&|^~?]+|\b(?:int|str|float|bool|list|dict|set|tuple|bytes|object|string|number|boolean|void|any)\b)/ : /([+\-*/%=<>!&|^~?]+)/);
+      for (const part of parts) add(part, /^[+\-*/%=<>!&|^~?]+$/.test(part) && part !== "->" ? OP_COLOR : typed && BUILTIN_TYPES.has(part) ? t.ansi3 : undefined);
+    }
+    else add(sp.text, sp.color);
+    before += sp.text;
+  }
+  return out;
+}
+
+/** One line in the editor's colours (Files' view, wb-diff, Markdown code blocks); `open` as for highlight(). */
+export const editorHighlight = (text, lang, t, path, open = null) =>
+  editorColors(highlight(text, lang, { ...t, ansi3: t.ansi1, ansi6: t.ansi3 }, open), t, path);

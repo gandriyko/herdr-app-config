@@ -7,7 +7,7 @@ import { DictationInputs } from "./dictation-input.js";
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { highlight, languageFor } from "./highlight.js";
+import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { props, shared, setShared, spaces, panes, theme, settings, exec, readTextFile, run, notify, appHome } from "herdr";
 
@@ -390,25 +390,40 @@ export default class DiffView extends View {
         if (gap > down) out.push({ sep: true, hi: last + 1, hidden: gap - down });
       } else if (last >= 0 && f.tail) out.push({ sep: true, hi: last + 1, hidden: null });
 
+      // The docstring open at each line's start, old and new side apart: after a separator from the whole new file
+      // when it was read, else none. ponytail: a hunk that starts inside a docstring shows plain until the file is read.
+      if (f.lang?.triple) {
+        const opens = f.text ? [null] : null;
+        if (opens) for (const l of f.text) opens.push(nextOpen(l, f.lang, opens[opens.length - 1]));
+        let o = null, n = null, fresh = true;
+        for (const e of out) {
+          if (e.sep) { fresh = true; continue; }
+          if (fresh) { o = n = opens?.[e.n - 1] ?? null; fresh = false; }
+          e.openOld = o; e.open = e.t === "-" ? o : n;
+          if (e.t !== "+") o = nextOpen(e.text, f.lang, o);
+          if (e.t !== "-") n = nextOpen(e.text, f.lang, n);
+        }
+      }
+
       for (let i = 0; i < out.length;) {
         const e = out[i];
         if (e.sep) { rows.push({ kind: "@", fi, hi: e.hi, hidden: e.hidden, head: e.head ?? "" }); i++; continue; }
         if (e.t === " ") {
           uw = Math.max(uw, e.text.length); lw = Math.max(lw, e.text.length); rw = Math.max(rw, e.text.length);
-          rows.push(split ? { kind: " ", fi, left: { num: e.o, text: e.text }, right: { num: e.n, text: e.text } } : { kind: " ", fi, o: e.o, n: e.n, text: e.text });
+          rows.push(split ? { kind: " ", fi, left: { num: e.o, text: e.text, open: e.openOld }, right: { num: e.n, text: e.text, open: e.open } } : { kind: " ", fi, o: e.o, n: e.n, text: e.text, open: e.open });
           i++; continue;
         }
         // A run of changes: one jump target. Split pairs removals with additions line by line, like PhpStorm.
         targets.push(rows.length);
         if (split) {
           const dels = [], adds = [];
-          while (i < out.length && out[i].t === "-") { dels.push({ num: out[i].o, text: out[i].text }); lw = Math.max(lw, out[i].text.length); i++; }
-          while (i < out.length && out[i].t === "+") { adds.push({ num: out[i].n, text: out[i].text }); rw = Math.max(rw, out[i].text.length); i++; }
+          while (i < out.length && out[i].t === "-") { dels.push({ num: out[i].o, text: out[i].text, open: out[i].open }); lw = Math.max(lw, out[i].text.length); i++; }
+          while (i < out.length && out[i].t === "+") { adds.push({ num: out[i].n, text: out[i].text, open: out[i].open }); rw = Math.max(rw, out[i].text.length); i++; }
           for (let k = 0; k < Math.max(dels.length, adds.length); k++) rows.push({ kind: "x", fi, left: dels[k] ?? null, right: adds[k] ?? null });
         } else {
           // The k-th removed line pairs with the k-th added one for word highlighting.
           const run = [];
-          while (i < out.length && (out[i].t === "-" || out[i].t === "+")) { const c = out[i]; uw = Math.max(uw, c.text.length); run.push({ kind: c.t, fi, o: c.o, n: c.n, text: c.text }); i++; }
+          while (i < out.length && (out[i].t === "-" || out[i].t === "+")) { const c = out[i]; uw = Math.max(uw, c.text.length); run.push({ kind: c.t, fi, o: c.o, n: c.n, text: c.text, open: c.open }); i++; }
           const dels = run.filter((r) => r.kind === "-"), adds = run.filter((r) => r.kind === "+");
           for (let k = 0; k < Math.min(dels.length, adds.length); k++) { dels[k].pair = adds[k]; adds[k].pair = dels[k]; }
           rows.push(...run);
@@ -597,8 +612,9 @@ export default class DiffView extends View {
     cx.notify();
   }
 
-  // One source line as colored spans (same rule as the Changes panel: plain when long or unknown).
-  spans(text, lang, t, marks) { return markSpans(!lang || text.length > 600 ? [{ text }] : highlight(text, lang, t), marks?.ranges, marks?.bg); }
+  // One source line as colored spans, in Files' (the editor's) colours; plain when long or unknown.
+  // `src`: { lang, path, open } — the file's language and path, the docstring open at the line's start.
+  spans(text, src, t, marks) { return markSpans(!src.lang || text.length > 600 ? [{ text }] : editorHighlight(text, src.lang, t, src.path, src.open), marks?.ranges, marks?.bg); }
   span(p) { return div().when(Boolean(p.color), (e) => e.text_color(p.color)).when(Boolean(p.bg), (e) => e.bg(p.bg)).child(p.text); }
   // The selected [a, b) of a line of `len` chars as a box behind the text. A box, not a cut into spans: cutting
   // breaks ligatures and kerning, so the text jumped as the selection moved. b Infinity also shades the newline.
@@ -608,19 +624,19 @@ export default class DiffView extends View {
   }
   // A find hit as a box behind the text, the current one stronger.
   hitBox(a, b, k, t) { return div().absolute().top(0).bottom(0).left(a * CHAR_W).w((b - a) * CHAR_W).rounded(2).bg(t.ansi3 + (k === this.find.cur ? "99" : "44")); }
-  cell(text, lang, t, marks, sel, hits) {
+  cell(text, src, t, marks, sel, hits) {
     const box = sel && this.selBox(sel[0], sel[1], sel[2], t);
     return h_flex().flex_1().min_w(0).h_full().items_center().overflow_hidden().whitespace_nowrap().relative()
       .children((hits ?? []).map((h) => this.hitBox(h.a, h.b, h.k, t)))
       .when(Boolean(box), (e) => e.child(box))
-      .children(this.spans(text, lang, t, marks).map((p) => this.span(p)));
+      .children(this.spans(text, src, t, marks).map((p) => this.span(p)));
   }
 
   // The same line, cut into lines of `cols` characters (colors kept), each its own ROW-tall line.
-  wrapCell(text, lang, t, marks, sel, hits) {
+  wrapCell(text, src, t, marks, sel, hits) {
     const cols = this.cols, lines = [];
     let cur = [], n = 0;
-    for (const p of this.spans(text, lang, t, marks)) {
+    for (const p of this.spans(text, src, t, marks)) {
       let s = p.text;
       while (s.length) {
         const take = Math.min(s.length, cols - n);
@@ -644,9 +660,9 @@ export default class DiffView extends View {
   }
 
   // `sel`: [start, end) of the line's selection (end may be Infinity); its real length is added for the box.
-  code(text, lang, t, marks, sel, hits) {
+  code(text, src, t, marks, sel, hits) {
     const s = sel && [sel[0], sel[1], (text ?? "").length];
-    return this.wrap ? this.wrapCell(text || " ", lang, t, marks, s, hits) : this.cell(text || " ", lang, t, marks, s, hits);
+    return this.wrap ? this.wrapCell(text || " ", src, t, marks, s, hits) : this.cell(text || " ", src, t, marks, s, hits);
   }
 
   // Text selection: a drag in one code column (unified, left or right) from `a` to `b`, each { i: row, c: char };
@@ -696,7 +712,8 @@ export default class DiffView extends View {
   row(i, t, name, width, h, sel) {
     const r = this.rows[i];
     if (r.kind === "F" || r.kind === "@" || r.kind === "N") return div().w(width).h(h).flex_none();
-    const lang = this.files[r.fi]?.lang, sr = this.selRange(sel, i, name);
+    const f = this.files[r.fi], sr = this.selRange(sel, i, name);
+    const src = (open) => ({ lang: f?.lang, path: f?.path ?? "", open });
     // Changed rows get a red/green wash; the words that changed inside a removed/added pair a stronger one.
     // The word ranges are worked out the first time a row shows, and kept on it.
     if (name === "unified") {
@@ -704,14 +721,14 @@ export default class DiffView extends View {
       if ((del || add) && r.pair && r.words === undefined) { const w = wordDiff(del ? r.text : r.pair.text, del ? r.pair.text : r.text); r.words = w ? w[del ? 0 : 1] : null; r.pair.words = w ? w[del ? 1 : 0] : null; }
       return h_flex().w(width).h(h).flex_none().gap(10).when(del || add, (e) => e.bg(del ? t.delBg : t.addBg))
         .child(this.num(r.o, t)).child(this.num(r.n, t))
-        .child(this.code(r.text, lang, t, r.words ? { ranges: r.words, bg: del ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:unified`)));
+        .child(this.code(r.text, src(r.open), t, r.words ? { ranges: r.words, bg: del ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:unified`)));
     }
     const c = r[name], left = name === "left";
     if (r.kind === "x" && r.left && r.right && r.words === undefined) r.words = wordDiff(r.left.text, r.right.text);
     const on = r.kind === "x" && c;
     return h_flex().w(width).h(h).flex_none().gap(10).when(Boolean(on), (e) => e.bg(left ? t.delBg : t.addBg))
       .child(this.num(c?.num, t))
-      .child(this.code(c ? c.text : "", lang, t, on && r.words ? { ranges: r.words[left ? 0 : 1], bg: left ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:${name}`)));
+      .child(this.code(c ? c.text : "", src(c?.open), t, on && r.words ? { ranges: r.words[left ? 0 : 1], bg: left ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:${name}`)));
   }
 
   // A file header: fold chevron, status, name, folder, added/removed counts, Open in Files. A click folds or opens the file.
