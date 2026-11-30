@@ -912,7 +912,8 @@ export default class Jira extends View {
         const shown = [...new Set(tabSpace.values())].find((s) => s.folder === folder)
           ?? tabSpace.get(panes().find((p) => p.cwd === folder && tabSpace.has(p.tab))?.tab);
         if (shown) { run("space.select", { id: shown.id }); run("tab.new", { ...launch, folder }); }
-        else if (st.mode === "worktree" && g) run("space.new", { ...launch, folder, machine: st.on ?? "" });
+        // `name` names the space only; `tab` names its first tab (else it is called "1").
+        else if (st.mode === "worktree" && g) run("space.new", { ...launch, tab: name, folder, machine: st.on ?? "" });
         else run("tab.new", { ...launch, ...(folder ? { folder } : {}) });
         closeOverlay(props().overlay);
       } catch (e) { fail(String(e.message ?? e)); }
