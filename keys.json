@@ -72,8 +72,7 @@
     "cmd-shift-c": {"command": "tab.new", "args": {"argv": ["claude"]}}
   },
   "layout:my-layout": {
-    "f5": "status-copy.dictate",
-    "escape": "status-copy.escape"
+    "f5": "status-copy.dictate"
   },
   "terminal": {
     "cmd-f": "terminal.search",

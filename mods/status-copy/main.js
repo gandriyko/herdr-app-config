@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, hc, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify } from "herdr";
 
 import { Voice } from "./voice.js";
 
@@ -68,9 +68,7 @@ export default class WorkspaceStatus extends View {
     }, cx);
     cx.spawn(async (cx) => {
       for (;;) {
-        const command = await nextCommand();
-        if (command === "dictate") this.toggleDictation(cx);
-        else if (command === "escape") this.escapeDictation(cx);
+        if (await nextCommand() === "dictate") this.toggleDictation(cx);
       }
     });
     // The caffeinate this bar runs: { pid, ends (ms) }. One left by a reload or crash is ended first.
@@ -139,17 +137,6 @@ export default class WorkspaceStatus extends View {
     if (this.voice.state === "busy") return;
     if (this.voice.state === "rec") { this.voice.stop(cx); return; }
     this.startDictation(cx);
-  }
-
-  escapeDictation(cx) {
-    if (this.voice.state) {
-      this.voice.cancel(cx);
-      return;
-    }
-    if (shared("status-copy.inputFocus")) return;
-    const focus = focused();
-    const terminal = focus?.shown ?? focus?.terminal;
-    if (terminal) hc(["keys", terminal, "esc"]).catch(() => {});
   }
 
   startDictation(cx) {
