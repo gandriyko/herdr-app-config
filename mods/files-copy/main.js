@@ -5,8 +5,8 @@ import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Editor, Input } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, run, shared, setShared, props, openOverlay, closeOverlay } from "herdr";
-import { highlight, languageFor } from "./highlight.js";
-import { Markdown, mdVisible, editorColors, editorSyntax, mixHex } from "./markdown.js";
+import { languageFor, nextOpen, editorHighlight, editorSyntax } from "./highlight.js";
+import { Markdown, mdVisible, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { REQUEST, PLACE, openFile, NAV, navigate } from "./open.js";
 import { SearchView } from "./search.js";
@@ -751,9 +751,19 @@ export default class Files extends View {
     this.track(Boolean(this.cmd), cx); cx.notify();
   }
 
+  // The triple quote open at the start of line i (a docstring over several lines), worked out once per text.
+  openAt(i, lang) {
+    if (this.opensOf !== this.lines) {
+      this.opensOf = this.lines; this.opens = [null];
+      for (const l of this.lines) this.opens.push(nextOpen(l, lang, this.opens[this.opens.length - 1]));
+    }
+    return this.opens[i];
+  }
+
   // One line's colored pieces: the hovered name underlined, the marked one tinted, the selection shaded.
   lineSpans(i, t, sel) {
-    const spans = this.spans[i] ??= this.lines[i].length > 1000 ? [{ text: this.lines[i] }] : (this.lang ??= languageFor(this.req.path) ?? (/\.(py|md|markdown)$/i.test(this.req.path) || this.req.path.split("/").pop().startsWith(".env") ? PY : null)) ? editorColors(highlight(this.lines[i], this.lang, { ...t, ansi3: t.ansi1, ansi6: t.ansi3 }), t, this.req.path) : [{ text: this.lines[i] }];
+    const lang = this.lang ??= languageFor(this.req.path) ?? (/\.(py|md|markdown)$/i.test(this.req.path) || this.req.path.split("/").pop().startsWith(".env") ? PY : null);
+    const spans = this.spans[i] ??= !lang || this.lines[i].length > 1000 ? [{ text: this.lines[i] }] : editorHighlight(this.lines[i], lang, t, this.req.path, this.openAt(i, lang));
     const sr = sel && i >= sel.s.line && i <= sel.e.line ? { line: i, start: i === sel.s.line ? sel.s.col : 0, end: i === sel.e.line ? sel.e.col : Infinity } : null;
     const ms = this.fmap?.get(i) ?? [], cuts = [this.hover, this.mark, sr].filter(w => w?.line === i).concat(ms);
     const inside = (w, a, b) => w?.line === i && a >= w.start && b <= w.end;

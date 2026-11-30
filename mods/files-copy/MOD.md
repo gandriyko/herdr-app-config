@@ -127,6 +127,9 @@ highlight.js's line-by-line Markdown colours (headings, `code`, **bold**, links,
 rules, so one unbalanced quote in a value (`PASS=it's`) colours only its own line, not the rest of the file
 as a multi-line grammar would; their Edit opens the editor as plain text for the same reason.
 
+A Python triple-quoted string (docstring) may span lines: the view works out once per file which lines start inside
+one, so its text is drawn as a comment with plain quotes on every line, and a backtick is no quote in Python.
+
 Colours come from the current theme (`ansi1`–`ansi6`, `dim`, `foreground`), in the own view and in the editor. A theme
 may name GitHub's own colours for rendered Markdown (`md_code`, `md_note`…`md_caution`, `md_comment`, `md_keyword`,
 `md_string`, `md_constant`, `md_function`, `md_tag` in its `colors`, as `themes/github-*.json` do). The editor
