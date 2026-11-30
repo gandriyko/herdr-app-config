@@ -7,7 +7,7 @@ import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline } from "./headline.js";
 import { PR_FILTERS, duration, glyph, icon, prColor } from "./card.js";
-import { CHECKS_WORD, RECHECK, askAgain, branchKey, jiraProjects, keysIn, namedKey, newPrState, prMap, prOf, refreshPrs } from "./prs.js";
+import { CHECKS_WORD, RECHECK, askAgain, branchKey, jiraProjects, namedKey, newPrState, prMap, prOf, refreshPrs } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
 function find(node, id) {
@@ -624,8 +624,7 @@ export default class Agents extends View {
       if (!collapsed) this.kick(cx);
     }
     // Agents sharing a folder and branch share its PR. When the branch names a Jira key (DA-20457) and some
-    // of those agents mention it (title, report, tab, name), only they get the chip; if none does, those that
-    // mention another Jira key (DA-20409 on branch DA-20473-…) lose it and the rest keep it.
+    // of those agents mention it (title, report, tab, name), only they get the chip; if none does, all keep it.
     const placeKey = (p) => p && `${p.cwd}\n${p.branch}`;
     const byPlace = new Map();
     for (const a of list) {
@@ -633,8 +632,6 @@ export default class Agents extends View {
       if (k) byPlace.set(k, [...(byPlace.get(k) ?? []), a]);
     }
     const mentions = (a, key) => textOf(a).includes(key);
-    // Only keys of the saved projects count (AP-30085 in a title is not another task when the project is DA).
-    const mentionsOther = (a, key) => keysIn(textOf(a)).some((k) => k !== key && (!projects.length || projects.includes(k.split("-")[0])));
     // An agent with no PR chip that stops working may have just opened a PR: ask its repo now and once more
     // RECHECK later (askAgain in ./prs.js).
     const working = new Set(list.filter((a) => a.status === "working").map((a) => a.address));
@@ -648,14 +645,18 @@ export default class Agents extends View {
       const key = branchKey(p?.branch);
       const mates = key ? byPlace.get(placeKey(p)) ?? [] : [];
       if (!key || mates.length < 2) return key ?? null;
-      if (mates.some((m) => mentions(m, key))) return mentions(a, key) ? key : null;
-      return mentionsOther(a, key) ? null : key;
+      // ponytail: none mentions it, so all share it; a stale session title (DA-20569) must not hide the branch's PR.
+      return mates.some((m) => mentions(m, key)) && !mentions(a, key) ? null : key;
     };
-    // An agent that names a Jira key gets the PR of that key's branch (prOf); the others share the branch's PR by the rule above.
+    // An agent that names a Jira key gets the PR of that key's branch (prOf); without one (or naming none) it
+    // shares the branch's PR by the rule above.
     const prFor = (a) => {
       const p = placeOf.get(a.address);
-      const pr = prOf(this.pr, p);
-      return pr && (p.key || !branchKey(p.branch) || keyFor(a)) ? pr : null;
+      if (!p) return null;
+      const own = p.key && prOf(this.pr, p);
+      if (own) return own;
+      const pr = prOf(this.pr, { ...p, key: null });
+      return pr && (!branchKey(p.branch) || keyFor(a)) ? pr : null;
     };
     // The Jira chip (only with a site): the key the agent names, else its branch's key.
     const jiraFor = (a) => (placeOf.get(a.address)?.key ?? textKey(a)) ?? keyFor(a);
