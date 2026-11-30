@@ -658,8 +658,17 @@ export default class Agents extends View {
       const pr = prOf(this.pr, { ...p, key: null });
       return pr && (!branchKey(p.branch) || keyFor(a)) ? pr : null;
     };
-    // The Jira chip (only with a site): the key the agent names, else its branch's key.
-    const jiraFor = (a) => (placeOf.get(a.address)?.key ?? textKey(a)) ?? keyFor(a);
+    // The Jira chip (only with a site): the key the agent names, else its branch's key. When the named key
+    // has no PR but the agent shows its branch's PR, the chip follows that PR: a stale session title
+    // (DA-20569 on DA-20433-…, PR of the branch) must not name the task.
+    // ponytail: an agent on another agent's branch with no PR of its own yet shows the branch's key too.
+    const jiraFor = (a) => {
+      const p = placeOf.get(a.address);
+      const own = p?.key ?? textKey(a);
+      const bk = branchKey(p?.branch);
+      if (own && bk && own !== bk && !prOf(this.pr, p) && prFor(a)) return bk;
+      return own ?? keyFor(a);
+    };
 
     // The filter, before grouping. A space that's gone counts as none.
     const fl = filterOf();
