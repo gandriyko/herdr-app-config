@@ -24,6 +24,8 @@ const DICTATION_LABELS = {
 const DICTATION_RESULTS = new Set(["empty", "microphoneError", "recognitionError", "setup"]);
 const AWAKE = "status-copy.awake";
 const AWAKE_MENU = { width: 230, height: 204 };
+const VOICE_SETUP = { width: 600, height: 520 };
+const VOICE_READY = "status-copy.voiceReady"; // ms: the setup popup found dictation installed; the bar checks again
 const AGENT_SPAN = 600; // s: one caffeinate in "agents" mode; a fresh one replaces it a minute before it ends
 const awakeChoice = () => shared(AWAKE) ?? { mode: "off" };
 const left = (until) => {
@@ -49,8 +51,16 @@ const REFS = /(^|\/)(HEAD|packed-refs)$|\/refs\/(heads|remotes)\//;
 
 export default class WorkspaceStatus extends View {
   init(_props, cx) {
-    this.menu = props()?.overlay ?? null; // opened as the keep-awake menu: only that, no git, no caffeinate
-    if (this.menu) return;
+    this.menu = props()?.overlay ?? null; // opened as a popup: the keep-awake menu or the dictation setup, no git, no caffeinate
+    if (this.menu) {
+      const miss = props()?.voiceSetup;
+      if (miss) {
+        // The setup popup: tells the bar through VOICE_READY once a check finds everything installed.
+        this.voice = new Voice({ onText() {}, onStatus() {}, onReady: () => setShared(VOICE_READY, Date.now()) }, cx);
+        this.voice.setup = new Set(miss);
+      }
+      return;
+    }
     this.dictationStatus = null;
     this.voice = new Voice({
       onText: (text, cx) => this.pasteDictation(text, cx),
@@ -80,8 +90,11 @@ export default class WorkspaceStatus extends View {
     // ponytail: a 1 s compare of a string and a number, no exec unless something changed.
     // One git at a time, and a place is asked again only 30 s after the last ask, answered or not:
     // a hung or failing git (an unreachable machine) must not start a new one every second.
+    this.voiceReadySeen = shared(VOICE_READY) ?? 0;
     const tick = (cx) => {
       this.awake(cx); // runs unseen too: caffeinate matters most with the display off
+      const ready = shared(VOICE_READY) ?? 0;
+      if (ready !== this.voiceReadySeen) { this.voiceReadySeen = ready; this.voice.check(cx, true); }
       if (this.asking || window()?.visible === false) return;
       const key = keyOf(spaces().find(p => p.active), panes());
       if (!JSON.parse(key)[1]) return;
@@ -264,6 +277,14 @@ export default class WorkspaceStatus extends View {
       .when(c.mode === "timed", (el) => el.child(div().px(8).pt(2).text_size(10).text_color(t.dim).child(`${left(c.until)} left`)));
   }
 
+  // The dictation setup popup: the steps for what is missing; once a check finds everything, a ready line.
+  setupView() {
+    const t = theme();
+    return v_flex().id("voice-setup").size_full().overflow_y_scroll().bg(t.popover)
+      .child(this.voice.setup ? this.voice.setupCard(t, () => closeOverlay(this.menu))
+        : div().p(12).text_size(13).text_color(t.foreground).child("Dictation is ready. Click the mic in the status bar to record."));
+  }
+
   // One place's branch and ahead/behind, read-only (no index writes, no locks:
   // the same shape the spaces list uses). A machine away keeps the last answer.
   ask(key, cx) {
@@ -346,7 +367,7 @@ export default class WorkspaceStatus extends View {
   }
 
   render() {
-    if (this.menu) return this.menuView();
+    if (this.menu) return this.voice ? this.setupView() : this.menuView();
     const t = theme();
     const space = spaces().find(s => s.active);
     const list = agents();
@@ -360,8 +381,13 @@ export default class WorkspaceStatus extends View {
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
       .when(Boolean(this.voice.setup), el => el.child(div().id("dictation-setup").cursor_pointer()
-        .tooltip("Install the missing dictation dependencies, then click to check again")
-        .on_click((_e, cx) => this.voice.check(cx)).child("Dictation needs setup")))
+        .tooltip("Click for the setup steps")
+        .on_mouse_down("left", (e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "status-copy", kind: "popup", ...VOICE_SETUP, props: { voiceSetup: [...this.voice.setup] },
+            at: { x: Math.max(8, e.position.x - VOICE_SETUP.width + 80), y: Math.max(8, e.position.y - VOICE_SETUP.height - 14) } });
+        })
+        .child("Dictation needs setup")))
       .when(Boolean(this.dictationStatus), el => el.child(this.dictationIndicator(t)))
       .child(h_flex().gap(2).items_center().child(this.micButton(t))
         .when(Boolean(this.keeper), el => el.child(this.awakeButton(t))))

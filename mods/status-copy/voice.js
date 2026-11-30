@@ -30,20 +30,34 @@ export const VOICE_PROMPT = "Знайди задачу ді ей тринадц�
 const TRANSCRIBE = ENGINE + '[ -n "$w" ] && [ -s "$v" ] && command -v whisper-cli >/dev/null || exit 4; exec whisper-cli --vad --vad-model "$v" -m "$w" -l uk -nt -np --prompt "$2" -f "$1"';
 const VAD_URL = `https://huggingface.co/ggml-org/whisper-vad/resolve/main/${VAD_MODEL}`;
 const MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin";
-// The commands that set voice input up, for the missing parts only.
-const setupCommands = (miss) => [
-  miss.has("whisper") || miss.has("ffmpeg") ? `brew install ${[miss.has("whisper") && "whisper-cpp", miss.has("ffmpeg") && "ffmpeg"].filter(Boolean).join(" ")}` : null,
-  miss.has("vad") ? `curl -fL --create-dirs -o ~/.local/share/whisper-cpp/vad/${VAD_MODEL} ${VAD_URL}` : null,
-  miss.has("model") ? `curl -L --create-dirs -o ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin ${MODEL_URL}` : null,
+// The steps that set voice input up, for the missing parts only: { id, title, text, cmd }.
+const setupSteps = (miss) => [
+  miss.has("whisper") || miss.has("ffmpeg") ? {
+    id: "brew", title: `Install ${[miss.has("whisper") && "whisper-cpp", miss.has("ffmpeg") && "ffmpeg"].filter(Boolean).join(" and ")}`,
+    text: "ffmpeg records the microphone; whisper-cpp provides whisper-cli, which turns speech into text. Install them with Homebrew. No `brew` command? Install Homebrew first from https://brew.sh",
+    cmd: `brew install ${[miss.has("whisper") && "whisper-cpp", miss.has("ffmpeg") && "ffmpeg"].filter(Boolean).join(" ")}`,
+  } : null,
+  miss.has("model") ? {
+    id: "model", title: "Download the Whisper model (1.6 GB)",
+    text: "The speech-to-text model, large-v3-turbo. File: `~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin`. Any other `ggml-*.bin` model in that folder also works.",
+    cmd: `curl -L --create-dirs -o ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin ${MODEL_URL}`,
+  } : null,
+  miss.has("vad") ? {
+    id: "vad", title: "Download the speech detection model (under 1 MB)",
+    text: `Silero VAD: Whisper uses it to skip silence, so a recording without speech inserts nothing. File: \`~/.local/share/whisper-cpp/vad/${VAD_MODEL}\` (the \`vad\` folder is created by the command).`,
+    cmd: `curl -fL --create-dirs -o ~/.local/share/whisper-cpp/vad/${VAD_MODEL} ${VAD_URL}`,
+  } : null,
 ].filter(Boolean);
 const stopRecording = (pid) => exec("/bin/sh", ["-c", 'kill -INT "$(cat "$1" 2>/dev/null)" 2>/dev/null', "sh", pid], { timeout: 5000 }).catch(() => {});
 
 export class Voice {
   // onText(text, cx) receives the transcript.
   // cx: the mod's init context, for the one check of what is installed (the button is grey until it says ready).
-  constructor({ onText, onStatus }, cx) {
+  // onReady(cx), optional: a check found everything installed after something was missing.
+  constructor({ onText, onStatus, onReady }, cx) {
     this.onText = onText;
     this.onStatus = onStatus;
+    this.onReady = onReady;
     this.state = null; // "rec" | "busy" while the mic button works.
     this.gen = 0; this.files = null;
     this.missing = null; // Set of what is missing ("ffmpeg", "whisper", "model"); null until checked; empty: ready
@@ -146,32 +160,40 @@ export class Voice {
     cx.spawn(async (cx) => {
       const r = await exec("/bin/sh", ["-c", MISSING + "echo $miss"], { timeout: 5000 }).catch(() => null);
       if (!r || r.code !== 0) return;
-      const miss = r.stdout.trim(), was = this.ready;
+      const miss = r.stdout.trim(), was = this.ready, lacked = this.missing?.size > 0;
       this.missing = new Set(miss ? miss.split(/\s+/) : []);
-      if (!quiet) this.setup = miss ? this.missing : null;
+      if (!miss) this.setup = null; else if (!quiet) this.setup = this.missing;
+      if (!miss && lacked) this.onReady?.(cx);
       if (!quiet && !miss) notify({ title: "Voice input is ready", body: "Click the mic to record, then click it again to transcribe.", level: "success" });
       if (!quiet || was !== this.ready) cx.notify();
     });
   }
 
-  // Voice input lacks a program or the model: what's missing, the commands, and a re-check.
-  setupCard(t) {
-    const miss = this.setup, cmds = setupCommands(miss);
+  // Voice input lacks a program or a model: what's missing, a numbered step with its command for each, a re-check.
+  // onClose, optional: what Close does (a popup closes itself); default hides the card.
+  setupCard(t, onClose) {
+    const miss = this.setup, steps = setupSteps(miss), cmds = steps.map((s) => s.cmd);
     const status = (key, label) => h_flex().gap(4).child(div().text_color(miss.has(key) ? t.ansi1 : t.ansi2).child(miss.has(key) ? "✗" : "✓")).child(label);
     const button = (id, label, primary, onClick) => div().id(id).h(28).px(12).flex().items_center().justify_center().rounded(7).cursor_pointer().text_size(13)
       .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground).hover((s) => s.opacity(0.9)).on_click(onClick).child(label);
-    return v_flex().p(8).gap(8).text_color(t.muted)
-      .child(div().text_color(t.foreground).font_semibold().child("Voice input needs setup"))
-      .child(div().child("It records with ffmpeg and turns speech into text with whisper-cpp, on this Mac, offline."))
+    const step = (n, title, body) => v_flex().gap(4)
+      .child(div().text_color(t.foreground).font_semibold().child(`${n}. ${title}`)).when(Boolean(body), (el) => el.child(body));
+    return v_flex().p(12).gap(10).text_size(13).text_color(t.muted)
+      .child(div().text_color(t.foreground).font_semibold().text_size(14).child("Dictation needs setup"))
+      .child(div().child("Dictation records with ffmpeg and turns speech into text with whisper-cpp. Everything runs on this Mac, offline."))
       .child(h_flex().gap(12).text_size(12)
-        .child(status("whisper", "whisper-cli")).child(status("ffmpeg", "ffmpeg")).child(status("model", "model (1.6 GB)")).child(status("vad", "speech detection")))
-      .child(div().child(miss.has("whisper") || miss.has("ffmpeg") ? "Run in a terminal (brew is Homebrew, brew.sh):" : "Run in a terminal:"))
-      .child(div().p(8).rounded(7).bg(t.raised).border_1().border_color(t.border)
-        .child(TextView.markdown("voice-cmds", "```sh\n" + cmds.join("\n") + "\n```").selectable(true)))
+        .child(status("ffmpeg", "ffmpeg")).child(status("whisper", "whisper-cli")).child(status("model", "Whisper model")).child(status("vad", "speech detection")))
+      .children(steps.map((s, i) => step(i + 1, s.title, v_flex().gap(6)
+        .child(TextView.markdown(`voice-text-${s.id}`, s.text).selectable(true))
+        .child(h_flex().gap(6).items_start()
+          .child(div().flex_1().min_w(0).p(8).rounded(7).bg(t.raised).border_1().border_color(t.border)
+            .child(TextView.markdown(`voice-cmd-${s.id}`, "```sh\n" + s.cmd + "\n```").selectable(true)))
+          .child(button(`voice-copy-${s.id}`, "Copy", false, (_e, cx) => cx.write_to_clipboard(s.cmd)))))))
+      .child(step(steps.length + 1, "Click Check again", div().child("The status bar stops showing \"Dictation needs setup\" when everything is in place.")))
       .child(h_flex().gap(6)
-        .child(button("voice-copy", "Copy commands", true, (_e, cx) => cx.write_to_clipboard(cmds.join("\n"))))
+        .child(button("voice-copy", steps.length > 1 ? "Copy all commands" : "Copy command", true, (_e, cx) => cx.write_to_clipboard(cmds.join("\n"))))
         .child(button("voice-check", "Check again", false, (_e, cx) => this.check(cx)))
-        .child(button("voice-close", "Close", false, (_e, cx) => { this.setup = null; cx.notify(); })))
-      .child(div().text_size(12).text_color(t.dim).child("macOS asks for microphone access for Herdr on the first recording."));
+        .child(button("voice-close", "Close", false, (_e, cx) => { if (onClose) onClose(cx); else { this.setup = null; cx.notify(); } })))
+      .child(div().text_size(12).text_color(t.dim).child("Run the commands in any terminal. macOS asks for microphone access for Herdr on the first recording."));
   }
 }
