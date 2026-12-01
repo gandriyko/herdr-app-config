@@ -26,6 +26,10 @@ const SETTINGS = "jira.settings";
 const RANK = { indeterminate: 0, new: 1 };
 // Statuses on no board: to do, in progress, done (Jira's own order of categories).
 const CAT_ORDER = { new: 0, indeterminate: 1, done: 2 };
+// Inside a category, the usual workflow order by name (lower case); other names go after, by name in the caller.
+// ponytail: a fixed list of common names; the board order (boardOrder) replaces it when the token can read boards.
+const NAME_ORDER = ["to do", "todo", "open", "reopen", "re-open", "selected for development", "ready for development",
+  "in progress", "in review", "review", "in test", "qa", "release candidate", "deployed", "done", "closed"];
 // Jira's "2026-11-16T10:00:00.000+0200" as ms; the offset gets its colon so any Date.parse takes it.
 const timeOf = (text) => Date.parse((text ?? "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) || 0;
 // The created date as "today" / "5d ago".
@@ -610,9 +614,11 @@ export default class Jira extends View {
   }
 
   // A status's place as Jira shows it: its board column; a status on no board goes after, by category (to do,
-  // in progress, done), then by name in the caller.
+  // in progress, done), then by the usual workflow order (NAME_ORDER), then by name in the caller.
   statusPos(status) {
-    return this.statusOrder?.get(String(status?.id)) ?? 1000 + (CAT_ORDER[status?.statusCategory?.key] ?? 3);
+    const named = NAME_ORDER.indexOf((status?.name ?? "").trim().toLowerCase());
+    return this.statusOrder?.get(String(status?.id))
+      ?? 1000 + 100 * (CAT_ORDER[status?.statusCategory?.key] ?? 3) + (named < 0 ? NAME_ORDER.length : named);
   }
 
   // Groups my issues by the picked field and sorts every list by the picked date, newest first. Run by render()
