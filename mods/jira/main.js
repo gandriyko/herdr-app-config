@@ -1,7 +1,7 @@
 import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
 import * as fs from "fs/promises";
-import { v_flex, h_flex, Scrollbar, Input, Popup } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, Input, Textarea, Popup } from "gpui-base";
 import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, props, openOverlay, closeOverlay, appHome, notify, window } from "herdr";
 import { Buffer } from "buffer";
 import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUrl } from "./pr-badges.js";
@@ -753,7 +753,7 @@ export default class Jira extends View {
   openStartDialog(key, pr = null) {
     const place = this.startPlace();
     const start = { key, summary: this.summaryOf(key), ...place, pr: pr ? { number: pr.number, url: pr.url, headRefName: pr.headRefName } : null };
-    openOverlay({ mod: "jira", kind: "dialog", width: 620, height: 640, props: { start } });
+    openOverlay({ mod: "jira", kind: "dialog", width: 620, height: 760, props: { start } });
   }
 
   // The dialog's facts, read once it opens: the repo (main checkout, default branch), its worktrees by branch, its
@@ -767,6 +767,8 @@ export default class Jira extends View {
     this.stBranch = this.dictation.input({ value: s.pr?.headRefName ?? branchFor(s.key, s.summary), placeholder: "branch name" });
     this.stBase = this.dictation.input({ value: "", placeholder: "base branch, e.g. master" });
     for (const i of [this.stBranch, this.stBase]) i.on("submit", (_e, cx) => this.start(cx));
+    // My notes for the agent: appended to its first message (a new session) or sent as one (a resumed session).
+    this.stNote = this.dictation.textarea({ placeholder: "Notes for the agent before it starts (optional)", rows: 4 });
     this.stBranch.on("change", (_e, cx) => cx.notify());
     // The repo picker: one entry per repo of every space's terminals (plus the dialog's own folder), keyed by origin.
     // The dialog's folder stands for its repo; another repo starts from the first terminal folder in it.
@@ -884,12 +886,14 @@ export default class Jira extends View {
           }
         }
         const name = tabName(st.key, st.summary);
+        // ponytail: one line, as the task is typed into the agent and a newline would send it early.
+        const note = this.stNote.value().trim().replace(/\s*\n\s*/g, " ");
         let launch = null;
         if (past) {
           // A session that can't be resumed is an error in the dialog, never a silent new session.
           const argv = await resumeArgv(past, folder);
           if (!argv) throw new Error(`Can't resume "${past.title || past.session_id}": its conversation file wasn't copied into this folder's project; pick New session`);
-          launch = { name, argv };
+          launch = { name, argv, ...(note ? { task: note } : {}) };
           notify({ title: `Resumed ${st.key}`, body: past.title || past.session_id, level: "info" });
         }
         if (!launch) {
@@ -904,7 +908,7 @@ export default class Jira extends View {
             : st.mode === "worktree" && (fresh || !elsewhere) ? worktreeTask({ ...facts, path: folder, main: g.main, fresh })
             : fresh ? `${st.key}: ${st.summary}${about(description)} — You are on the new branch ${branch}, created from origin/${base}. ${workOn(st.key, openspec)}`
             : existingTask(facts);
-          launch = { name, argv, task };
+          launch = { name, argv, task: note ? `${task} — My notes (they come first): ${note}` : task };
         }
         // The space that already shows this folder (its own folder, or a terminal there).
         const tabSpace = new Map();
@@ -992,6 +996,11 @@ export default class Jira extends View {
             .child(choice("sess-new", st.pick === -1, `New ${agentName} session`,
               sessions.length ? "Without the past context" : "No past session mentions this issue", () => { st.pick = -1; }))
             .children(sessions.map((s, i) => choice(`sess-${i}`, st.pick === i, s.title || s.session_id, sessAbout(s), () => { st.pick = i; }))))
+        .child(div().h(1).bg(t.border))
+        .child(section("Notes: what the agent reads first"))
+        .child(div().id("st-note").w_full().h(96).flex_none().overflow_hidden().px(8).py(6).rounded(7).border_1().border_color(t.border).cursor_text()
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(Textarea.new(this.stNote).w_full().h(82).text_size(13).text_color(t.foreground)))
         .when(Boolean(st.error), (e) => e.child(div().text_size(12).text_color(t.ansi1).child(st.error))))
       .child(h_flex().flex_none().px(16).py(12).gap(8).justify_end().border_t(1).border_color(t.border)
         .child(button("st-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
