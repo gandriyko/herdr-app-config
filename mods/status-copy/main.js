@@ -62,13 +62,14 @@ export default class WorkspaceStatus extends View {
       return;
     }
     this.dictationStatus = null;
-    this.voice = new Voice({
-      onText: (text, cx) => this.pasteDictation(text, cx),
-      onStatus: (phase, cx, level) => this.showDictation(phase, cx, level),
-    }, cx);
+    // Dictation is off by default (BarKit dictates system-wide); a right click on the mic turns it on or off.
+    // Off: no Voice, so no install check and no recording.
+    this.voice = null;
+    let on = false; try { on = localStorage.getItem("dictationOn") === "1"; } catch {}
+    if (on) this.setDictation(true, cx);
     cx.spawn(async (cx) => {
       for (;;) {
-        if (await nextCommand() === "dictate") this.toggleDictation(cx);
+        if (await nextCommand() === "dictate" && this.voice) this.toggleDictation(cx);
       }
     });
     // The caffeinate this bar runs: { pid, ends (ms) }. One left by a reload or crash is ended first.
@@ -92,7 +93,7 @@ export default class WorkspaceStatus extends View {
     const tick = (cx) => {
       this.awake(cx); // runs unseen too: caffeinate matters most with the display off
       const ready = shared(VOICE_READY) ?? 0;
-      if (ready !== this.voiceReadySeen) { this.voiceReadySeen = ready; this.voice.check(cx, true); }
+      if (ready !== this.voiceReadySeen) { this.voiceReadySeen = ready; this.voice?.check(cx, true); }
       if (this.asking || window()?.visible === false) return;
       const key = keyOf(spaces().find(p => p.active), panes());
       if (!JSON.parse(key)[1]) return;
@@ -133,8 +134,23 @@ export default class WorkspaceStatus extends View {
     });
   }
 
+  setDictation(on, cx) {
+    try { on ? localStorage.setItem("dictationOn", "1") : localStorage.removeItem("dictationOn"); } catch {}
+    if (on && !this.voice) {
+      this.voice = new Voice({
+        onText: (text, cx) => this.pasteDictation(text, cx),
+        onStatus: (phase, cx, level) => this.showDictation(phase, cx, level),
+      }, cx);
+    } else if (!on && this.voice) {
+      this.voice.close(); // a running recording stops; its task finds a newer gen and only removes its files
+      this.voice = null;
+      this.dictationStatus = null;
+    }
+    cx.notify();
+  }
+
   toggleDictation(cx) {
-    if (this.voice.state === "busy") return;
+    if (!this.voice || this.voice.state === "busy") return;
     if (this.voice.state === "rec") { this.voice.stop(cx); return; }
     this.startDictation(cx);
   }
@@ -189,15 +205,20 @@ export default class WorkspaceStatus extends View {
   }
 
   micButton(t) {
-    const recording = this.voice.state === "rec";
+    const on = Boolean(this.voice), recording = this.voice?.state === "rec";
     return h_flex().id("dictation-mic").h(20).w(24).items_center().justify_center().rounded(5).cursor_pointer()
       .text_color(recording ? t.ansi1 : t.muted).hover(s => s.bg(t.hover))
-      .tooltip(recording ? "Stop recording and transcribe" : "Start Whisper dictation")
+      .tooltip(!on ? "Dictation is off — right-click to turn it on"
+        : recording ? "Stop recording and transcribe" : "Start Whisper dictation — right-click to turn it off")
       .on_mouse_down("left", (_e, cx) => {
         cx.stop_propagation();
         this.toggleDictation(cx);
       })
-      .child(svg("mods/status-copy/icons/mic.svg").size(13));
+      .on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        this.setDictation(!on, cx);
+      })
+      .child(svg(`mods/status-copy/icons/${on ? "mic" : "mic-off"}.svg`).size(13));
   }
 
   pasteDictation(text, cx) {
@@ -367,7 +388,7 @@ export default class WorkspaceStatus extends View {
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agent${list.length === 1 ? "" : "s"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
-      .when(Boolean(this.voice.setup), el => el.child(div().id("dictation-setup").cursor_pointer()
+      .when(Boolean(this.voice?.setup), el => el.child(div().id("dictation-setup").cursor_pointer()
         .tooltip("Click for the setup steps")
         .on_mouse_down("left", (e, cx) => {
           cx.stop_propagation();
