@@ -287,6 +287,8 @@ export default class BranchPicker extends View {
     this.busy = this.current; this.error = ""; cx.notify();
     cx.spawn(async (cx) => {
       try {
+        const head = async () => (await git(["rev-parse", "HEAD"])).stdout.trim();
+        const before = await head();
         let r = await git(["fetch", "--quiet"]);
         if (r.code !== 0) throw new Error(msg(r));
         r = await git(["merge", "--ff-only", "@{u}"]);
@@ -295,11 +297,22 @@ export default class BranchPicker extends View {
           if (r.code !== 0) { const m = msg(r); await git(["rebase", "--abort"]).catch(() => null); throw new Error(`rebase stopped: ${m} · rebase aborted, nothing changed`); }
         } else if (r.code !== 0) throw new Error(msg(r));
         setShared("branch.switched", Date.now()); // the header chip and the other panels ask again. contract: read by status-copy
-        notify({ title: `Pulled ${this.current}`, body: msg(r) || "Up to date", level: "info" });
+        notify({ title: `Pulled ${this.current}`, body: await this.pullSummary(git, before, await head()), level: "info" });
         await this.load();
       } catch (e) { this.error = `Pull failed: ${e?.message ?? e}`; }
       this.busy = ""; cx.notify();
     });
+  }
+
+  // "3 commits · 5 modified, 2 added, 1 deleted" instead of git's per-file list.
+  async pullSummary(git, before, after) {
+    if (!before || !after || before === after) return "Up to date";
+    const [c, s] = await Promise.all([git(["rev-list", "--count", `${before}..${after}`]), git(["diff", "--name-status", before, after])]);
+    const n = {};
+    for (const l of s.stdout.split("\n")) if (l) n[l[0]] = (n[l[0]] ?? 0) + 1;
+    const commits = +c.stdout.trim() || 0;
+    const parts = [["M", "modified"], ["A", "added"], ["D", "deleted"], ["R", "renamed"]].filter(([k]) => n[k]).map(([k, w]) => `${n[k]} ${w}`);
+    return `${commits} commit${commits === 1 ? "" : "s"} · ${parts.join(", ") || "no file changes"}`;
   }
 
   // mode: "plain" (carry the changes over, git refuses on conflict) or "stash".
