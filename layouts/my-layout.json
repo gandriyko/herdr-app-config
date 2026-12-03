@@ -5,6 +5,18 @@
     "version": "0.1.13"
   },
   "type": "row",
+  "options": {
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "letter",
+      "choices": [
+        { "value": "color", "label": "Color" },
+        { "value": "letter", "label": "Letter" }
+      ]
+    }
+  },
   "children": [
     {
       "id": "sidebar",

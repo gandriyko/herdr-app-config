@@ -21,6 +21,7 @@ The stock `spaces` sidebar: spaces grouped by machine, stable coloured avatars, 
 
 ## Settings and data
 Shared key `space.colors` (Herdr's own key, kept as is so avatars match other Herdr mods): space id to colour. localStorage `machines.folded`, `machines.reconnecting`.
+Layout option `space_marks` (Settings › Look, declared in `layouts/my-layout.json`, as 0.1.19's `main` layout): `letter` (default, no option) is the letter avatar, `color` a coloured dot or the name's emoji.
 
 ## Notes
 Used by `layouts/my-layout.json`. Without `menu-copy` the right-click opens nothing.
