@@ -7,5 +7,10 @@
   "font_ligatures": false,
   "telemetry": false,
   "minimum_contrast": 1,
-  "appearance": "dark"
+  "appearance": "dark",
+  "layouts": {
+    "my-layout": {
+      "space_marks": "letter"
+    }
+  }
 }
