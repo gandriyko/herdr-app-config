@@ -11,13 +11,14 @@ commands: [space.rename, space.close, tab.rename, tab.new, tab.close, pane.renam
 ---
 
 ## What it does
-The stock `menu` popup. For a space in a git repo it adds "Remove all worktrees": a dialog (this mod opened again with props `{ clean: { folder, machine } }`, clean.js) that lists the repo's linked worktrees (looking like the stock Remove worktree dialog: no buttons, Enter removes, Esc cancels) and, on Enter, runs `git worktree prune`. Then for each worktree it checks that git will accept the removal (not locked, no uncommitted or untracked changes, no checked-out submodules, no detached commits on no branch), closes the spaces inside it, waits up to 10 s for their terminals to stop, and runs `git worktree remove` (never `--force`). A skipped worktree is listed with the reason and keeps its spaces (except when its terminals do not stop in time). Branches stay; the main checkout is never touched. Cloned from the stock `menu` mod 0.1.17.
+The stock `menu` popup. For a space in a git repo it adds "Remove all worktrees": a dialog (this mod opened again with props `{ clean: { folder, machine } }`, clean.js) that lists the repo's linked worktrees (looking like the stock Remove worktree dialog: no buttons, Enter removes, Esc cancels) and, on Enter, runs `git worktree prune`. Then for each worktree it checks that git will accept the removal (not locked, no uncommitted or untracked changes, no checked-out submodules, no detached commits on no branch), closes the spaces inside it, waits up to 10 s for their terminals to stop, and runs `git worktree remove` (never `--force`). A skipped worktree is listed with the reason and keeps its spaces (except when its terminals do not stop in time). Branches stay; the main checkout is never touched. Cloned from the stock `menu` mod 0.1.17; 0.1.19's shortcut labels are ported (`⇧⌘P`, not `cmd-shift-p`).
 
 ## Files
 - main.js: the menu.
 - clean.js: the Remove all worktrees dialog.
 - *.svg: item icons.
-- mod.json: cloned_from menu 0.1.17.
+- mod.json: cloned_from menu 0.1.19.
+- shortcut.js: copy of `lib/shortcut.js`, keys.json binding as a label.
 - gpui-kit.d.ts, jsconfig.json: editor typings.
 
 ## Settings and data

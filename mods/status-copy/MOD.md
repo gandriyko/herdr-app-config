@@ -11,7 +11,7 @@ commands: [status-copy.dictate, app.palette, mod.open branch-picker (popup), mod
 ---
 
 ## What it does
-Shows the active space's branch with ahead/behind counts, a machine or server icon, and the key bound to the command palette (or 'commands'). Clicking the branch opens the branch picker above the bar; clicking the hint runs app.palette. Cloned from workspace-status 0.1.14.
+Shows the active space's branch with ahead/behind counts, a machine or server icon, and the key bound to the command palette (or 'commands'). Clicking the branch opens the branch picker above the bar; clicking the hint runs app.palette. Cloned from workspace-status 0.1.14; 0.1.19's shortcut label is ported (`lib/shortcut.js`).
 
 A coffee button keeps the computer awake: its popup offers "Allow sleep", "While an agent is working" and 1, 2, 3 or 5 hours. The bar runs `caffeinate -ims -t <secs>` on macOS or `systemd-inhibit --what=idle:sleep sleep <secs>` on Linux, whichever is on PATH (neither: no button); the display may sleep. It runs it in agent mode while any agent's status is `working` (10-minute runs, renewed), in timed mode until the chosen time, with the time left next to the icon. The icon turns the "working" color while it runs.
 
@@ -21,6 +21,7 @@ Whisper uses local Silero voice activity detection before transcription. Recordi
 
 ## Files
 - voice.js: copy of the shared voice helper, using Whisper without Claude cleanup.
+- shortcut.js: copy of `lib/shortcut.js`, the palette binding as a label.
 - main.js: the status view, git status reads, keep-awake button, popup and caffeinate control.
 - icons/: mic.svg, mic-off.svg (dictation off), branch.svg, monitor.svg, server.svg, coffee.svg, check.svg.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.

@@ -6,8 +6,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
 import { Clean } from "./clean.js";
+import { formatShortcut } from "./shortcut.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -93,7 +94,7 @@ function shortcut(name, args) {
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
   const k = keys().find((b) => b.section === "global" && (b.action === name || b.action === `${name}:${value}`));
-  return k ? k.keys : "";
+  return formatShortcut(k?.keys, window()?.platform === "macos");
 }
 
 export default class Menu extends View {
