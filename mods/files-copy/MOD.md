@@ -127,8 +127,9 @@ Files with reference links (`[id]: url`) stay one `TextView` block, without thes
 
 Markdown (`.md`, `.markdown`) is drawn by the mod's own view too (the editor leaves it uncoloured), with
 highlight.js's line-by-line Markdown colours (headings, `code`, **bold**, links, fences).
-`.env*` files are drawn by the mod's own view too (below), coloured line by line with highlight.js's shell
-rules, so one unbalanced quote in a value (`PASS=it's`) colours only its own line, not the rest of the file
+`.env*` files (any name starting with `.env`: `.env.local`, `.env-local`, `.envrc`; also `*.env`) are drawn by the
+mod's own view too (below), coloured line by line by highlight.js's dotenv rules (key, `=`, value, number or
+boolean, `$VAR`, `export`, comments), so one unbalanced quote in a value (`PASS=it's`) colours only its own line, not the rest of the file
 as a multi-line grammar would; their Edit opens the editor as plain text for the same reason.
 
 A Python triple-quoted string (docstring) may span lines: the view works out once per file which lines start inside

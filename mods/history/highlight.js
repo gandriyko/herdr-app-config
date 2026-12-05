@@ -26,6 +26,7 @@ const SH = code({ line: ["#"], block: false, keywords: kw(SH_KW), types: NONE, v
 const HCL = code({ line: ["#", "//"], keywords: kw(HCL_KW), types: NONE });
 const SQL = code({ line: ["--", "#"], keywords: kw(SQL_KW), types: NONE, ci: true });
 const DATA = (line) => code({ line, block: false, keywords: kw("true false null yes no on off"), types: NONE });
+const ENV = { mode: "env", line: ["#"] };
 const MARKUP = { mode: "markup", twig: false };
 const TWIG = { mode: "markup", twig: true };
 const CSS = { mode: "css", line: [] };
@@ -37,7 +38,7 @@ const LANGS = {
   c: code({}), h: code({}), cc: code({}), cpp: code({}), hpp: code({}), m: code({}), cs: code({}),
   php: { ...PHP, mixed: true }, phtml: { ...PHP, mixed: true },
   py: PY, rb: code({ line: ["#"], block: false, keywords: kw("def end class module if elsif else unless while until for in do return yield begin rescue ensure raise nil true false self require include extend attr_accessor") }),
-  sh: SH, bash: SH, zsh: SH, fish: SH, env: SH,
+  sh: SH, bash: SH, zsh: SH, fish: SH, env: ENV,
   tf: HCL, tfvars: HCL, hcl: HCL,
   sql: SQL,
   json: DATA([]), json5: DATA(["//"]), jsonc: DATA(["//"]), yml: DATA(["#"]), yaml: DATA(["#"]), toml: DATA(["#"]), ini: DATA([";", "#"]), neon: DATA(["#"]),
@@ -48,12 +49,12 @@ const LANGS = {
   css: CSS, scss: SCSS, sass: SCSS, less: SCSS, styl: { ...SCSS, mode: "css", stylus: true },
   md: { mode: "md" }, markdown: { mode: "md" },
 };
-const NAMES = { Dockerfile: code({ line: ["#"], block: false, keywords: kw("FROM RUN CMD COPY ADD ENV ARG WORKDIR EXPOSE ENTRYPOINT USER VOLUME LABEL AS HEALTHCHECK"), types: NONE }), Makefile: SH, ".env": SH };
+const NAMES = { Dockerfile: code({ line: ["#"], block: false, keywords: kw("FROM RUN CMD COPY ADD ENV ARG WORKDIR EXPOSE ENTRYPOINT USER VOLUME LABEL AS HEALTHCHECK"), types: NONE }), Makefile: SH };
 
 export function languageFor(path) {
   const name = (path || "").split("/").pop() || "";
   if (NAMES[name]) return NAMES[name];
-  if (name.startsWith(".env")) return SH;
+  if (name.startsWith(".env")) return ENV; // .env, .env.local, .env-local, .envrc
   if (name.endsWith(".blade.php")) return { ...TWIG, mixed: true, inner: PHP };
   if (name.endsWith(".html.twig")) return TWIG;
   const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
@@ -219,11 +220,28 @@ function mdLine(text, t, out) {
   while ((m = re.exec(text))) push(out, m[0], m[1] ? t.ansi2 : m[2] ? t.ansi5 : m[3] ? t.ansi4 : null);
 }
 
+// A dotenv line: [export] KEY=value [# comment], coloured by itself, so a stray quote stops at the line's end.
+const ENV_LINE = /^(\s*)(export\s+)?([A-Za-z_][\w.-]*)(\s*=)(\s*)(.*)$/;
+const ENV_VALUE = /^("(?:[^"\\]|\\.)*"?|'[^']*'?|(?:[^\s]|\s+(?!#|\s))*)(.*)$/;
+function envLine(text, t, out) {
+  if (/^\s*#/.test(text)) return push(out, text, t.dim);
+  const m = ENV_LINE.exec(text);
+  if (!m) return push(out, text, null);
+  const [, indent, exported, key, eq, gap, rest] = m, [, value, tail] = ENV_VALUE.exec(rest);
+  push(out, indent, null); push(out, exported, t.ansi5); push(out, key, t.ansi4); push(out, eq, t.ansi6); push(out, gap, null);
+  if (value.startsWith("#") && gap) push(out, value, t.dim);
+  else if (/^(-?\d+(\.\d+)?|true|false|null)$/i.test(value)) push(out, value, t.ansi3);
+  // $VAR and ${VAR} stand out, except inside single quotes, where they are plain text.
+  else for (const part of value.split(value.startsWith("'") ? /(?!)/ : /(\$\{[^}]*\}?|\$[A-Za-z_]\w*)/)) push(out, part, part.startsWith("$") && !value.startsWith("'") ? t.ansi1 : t.ansi2);
+  push(out, tail, /^\s*#/.test(tail) ? t.dim : null);
+}
+
 /** Returns [{text, color, doc?}] for one line; colors are theme-derived. `open`: nextOpen() of the line before. */
 export function highlight(text, lang, t, open = null) {
   if (!lang) return [{ text, color: null }];
   const out = [];
   if (lang.mode === "md") mdLine(text, t, out);
+  else if (lang.mode === "env") envLine(text, t, out);
   else if (lang.mode === "css") cssLine(text, lang, t, out);
   else if (lang.mode === "markup" && lang.mixed) {
     if (/^\s*<[\/!A-Za-z]/.test(text) || /\{\{|\{%/.test(text)) markupLine(text, lang, t, out);
@@ -276,4 +294,4 @@ export function editorColors(pieces, t, path) {
 
 /** One line in the editor's colours (Files' view, wb-diff, Markdown code blocks); `open` as for highlight(). */
 export const editorHighlight = (text, lang, t, path, open = null) =>
-  editorColors(highlight(text, lang, { ...t, ansi3: t.ansi1, ansi6: t.ansi3 }, open), t, path);
+  lang?.mode === "env" ? highlight(text, lang, t) : editorColors(highlight(text, lang, { ...t, ansi3: t.ansi1, ansi6: t.ansi3 }, open), t, path);
