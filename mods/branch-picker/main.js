@@ -66,7 +66,11 @@ export default class BranchPicker extends View {
     this.state = {};
     this.collapsed = new Set();
     this.input = this.dictation.input({ placeholder: "filter branches" });
-    this.input.on("change", (_e, cx) => { this.text = this.input.value(); this.at = 0; cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.text = this.input.value();
+      // A typed filter puts the cursor on the first match that can be checked out, not on the current branch.
+      const p = this.pickable();
+      this.at = this.text.trim() && p.length > 1 && p[0].name === this.current ? 1 : 0;
+      cx.notify(); });
     this.input.on("submit", (_e, cx) => this.pick(this.pickable()[this.at], cx));
     this.inputFocused = true;
     this.input.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
@@ -201,9 +205,9 @@ export default class BranchPicker extends View {
     return shown;
   }
 
-  // Keyboard targets: every row but the current branch (checking it out does nothing).
+  // Keyboard targets: every branch row, the current one too (the cursor starts there; ↵ on it does nothing).
   pickable() {
-    return this.rows().filter(r => r.kind === "row" && r.b.name !== this.current).map(r => r.b);
+    return this.rows().filter(r => r.kind === "row").map(r => r.b);
   }
 
   toggle(g, cx) {
@@ -377,7 +381,7 @@ export default class BranchPicker extends View {
           .child(div().text_size(11).text_color(t.dim).child(String(r.count)));
       }
       const cur = r.b.name === this.current;
-      const i = cur ? "cur" : ++rowNo; // the current row isn't counted: `at` indexes pickable()
+      const i = ++rowNo; // `at` indexes pickable()
       const on = i === this.at;
       const busy = this.busy === r.b.name;
       return h_flex()
