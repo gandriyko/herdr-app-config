@@ -395,14 +395,13 @@ export default class BranchPicker extends View {
         .rounded(6)
         .cursor_pointer()
         .when(on, el => el.bg(t.selected))
-        .when(!on, el => el.hover(s => s.bg(t.hover)))
         .tooltip(r.b.remote ? `${r.b.remote} · checkout makes a local branch that tracks it` : r.b.name)
-        .on_hover((h, cx) => { if (h) this.hovered = r.b.name; else if (this.hovered === r.b.name) this.hovered = null; cx.notify(); })
+        .on_hover((h, cx) => { if (h && this.at !== i) { this.at = i; cx.notify(); } }) // the mouse moves the same cursor as ↑↓
         .on_click((_e, cx) => this.pick(r.b, cx))
         .child(svg(`mods/branch-picker/${r.depth ? "branch" : "git-branch"}.svg`).size(13).text_color(cur ? t.accent : t.dim))
         .child(div().flex_1().min_w(0).truncate().text_color(cur ? t.foreground : t.muted).child(r.rest ?? r.b.remote ?? r.b.name))
-        // Pin / unpin (local branches): shown on hover, always on a pinned one; the click doesn't check out.
-        .when(!r.b.remote && (on || this.hovered === r.b.name || this.pins.includes(r.b.name)), el => {
+        // Pin / unpin (local branches): shown on the cursor row, always on a pinned one; the click doesn't check out.
+        .when(!r.b.remote && (on || this.pins.includes(r.b.name)), el => {
           const p = this.pins.includes(r.b.name);
           return el.child(div().id(`br-pin-${i}`).flex_none().size(20).flex().items_center().justify_center().rounded(4)
             .text_color(p ? t.accent : t.dim).hover(s => s.bg(t.hover).text_color(p ? t.accent : t.foreground))
@@ -412,7 +411,7 @@ export default class BranchPicker extends View {
             .child(svg("mods/branch-picker/pin.svg").size(12)));
         })
         // Copy the full name (tree rows show only the part after the folder); the click doesn't check out.
-        .when(on || this.hovered === r.b.name || this.copied === r.b.name, el => el.child(div().id(`br-copy-${i}`).flex_none().size(20).flex().items_center().justify_center().rounded(4)
+        .when(on || this.copied === r.b.name, el => el.child(div().id(`br-copy-${i}`).flex_none().size(20).flex().items_center().justify_center().rounded(4)
           .text_color(this.copied === r.b.name ? t.accent : t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
           .tooltip(this.copied === r.b.name ? "Copied" : `Copy “${r.b.name}”`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

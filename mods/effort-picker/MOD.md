@@ -12,7 +12,7 @@ commands: [mod.open]
 
 ## What it does
 
-Opens with ⌘⇧E or the command palette entry **Set agent effort**. The highlight starts at Low. Move it with ↑ or ↓ and press Enter to apply the highlighted level. Press 1–5 or click a level to apply it directly. Applying a level closes the picker immediately and sends the command to the agent terminal selected when it opened. Herdr shows a notification if sending fails. Esc dismisses the picker.
+Opens with ⌘⇧E or the command palette entry **Set agent effort**. The highlight starts at Low. Move it with ↑, ↓ or the mouse (one shared highlight) and press Enter to apply the highlighted level. Press 1–5 or click a level to apply it directly. Applying a level closes the picker immediately and sends the command to the agent terminal selected when it opened. Herdr shows a notification if sending fails. Esc dismisses the picker.
 
 ## Files
 

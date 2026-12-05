@@ -134,8 +134,9 @@ export default class EffortPicker extends View {
     const rows = v_flex().gap(2);
     levels.forEach(([value, label], index) => {
       rows.child(h_flex().id(`effort-${value}`).h(31).px(8).gap(9).items_center().rounded(5)
-        .when(index === this.selected, row => row.bg(t.hover).font_semibold())
-        .cursor_pointer().hover(style => style.bg(t.hover))
+        .when(index === this.selected, row => row.bg(t.selected).font_semibold())
+        .cursor_pointer()
+        .on_hover((h, cx) => { if (h && this.selected !== index) { this.selected = index; cx.notify(); } }) // the mouse moves the same cursor as ↑↓
         .on_click(() => this.pick(value))
         .child(div().w(18).text_color(t.dim).child(String(index + 1)))
         .child(div().child(label)));
