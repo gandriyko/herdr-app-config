@@ -58,14 +58,18 @@ edits stay). Opening another file in the tab or going back/forward saves first; 
 file open. Closing the tab with unsaved edits opens a "Save changes?" dialog (this mod, kind dialog, the edits
 in its props): Save writes them with the same guard, Don't save or Esc drops them. On app quit there is no
 dialog and unsaved edits are lost. A Markdown file (`.md`, `.markdown`) opens rendered (read-only, text
-selectable, unsaved edits included); the group's View shows its text, Preview goes back. The × at the end of the header closes the tab or pane (unsaved edits ask first). "As pane" (before it) saves, then moves the viewer
+selectable, unsaved edits included), except from a hit of the panel's search or a `path:line` link, which open
+its text with the line marked and the words tinted (SVG too); the group's View shows its text, Preview goes back.
+A header button wraps long lines in the view and the editor (remembered in localStorage `files-copy.wrap`, off by
+default; in the view ↑/↓ then go by screen rows); without it long lines scroll sideways (the editor shows its own
+scrollbar while scrolling). The × at the end of the header closes the tab or pane (unsaved edits ask first). "As pane" (before it) saves, then moves the viewer
 beside a terminal (`pane.split` right of the tab it was opened from, the request's `from`, else the space's first terminal tab) and
 closes its tab; in a pane the button reads "As tab" and does the reverse. The last move is remembered (shared
 `files-copy.place`): after "As pane", a file opened from the panel when the space has no viewer opens as a pane right of
 the shown tab's focused terminal (a tab when that tab has no terminal). Either way it stays the space's one viewer: the panel's
 clicks select its tab, and a tab with terminals keeps its name. A click on the path in the header puts the file's full path on the clipboard ("Copied" shows for 1.5 s). A double click on a file row in the tree or the filtered tree also opens the file in the default app (as the menu's Open below). A right click on that path, on a file or folder row (tree, filtered tree) or on a search result opens a popup: Open (in the system's default app: `open` on macOS, `xdg-open` on Linux; a folder opens in the file manager; absent for another machine's files and on Windows), Show Diff (tree and filtered tree, a file with a git mark: against HEAD in the space's `wb-diff` tab, a warning toast without that mod), Reveal in Finder (`open -R`; on Linux Show in File Manager opens the containing folder; absent as Open), Send to Agent (puts `@<full path> ` into the input of the space's most recently active agent that isn't blocked, and focuses it, without Enter; it goes through the clipboard; without such an agent the text stays on the clipboard and a notification says so), Duplicate (`name copy.ext`, then `copy 2`, …, beside the original, a folder with its contents; the copy of a file opens; absent as Rename), New File… and New Folder… (inside a folder, beside a file; a right click on the folder name in the panel's header makes them at the top level; the dialog takes a name, never overwrites; the parents open and a new file opens in the viewer; absent outside the folder and for local files on Windows), Rename…, Move to Trash…, and Copy, whose sub-menu with Name, Relative path (to the panel's folder) and Full path shows beside it on hover (to the left when it fits there, else to the right; near the panel's bottom the menu opens upwards from the pointer; ↑/↓, Enter, the arrow towards the sub-menu enters it and the other leaves it, Esc; a failed Open posts a notification). Rename and Move to Trash are absent for a file outside the folder; Rename also for local files on Windows, Move to Trash also for another machine's files and on Windows. Each asks in a dialog (an error stays in it). Rename takes a name, not a path (the name without extension is preselected), and never overwrites. Move to Trash uses `trash` (macOS 15+) or `gio trash`, never `rm`. After either, open folders and the marked file follow, and a viewer showing the file (or one under the folder) takes the new path with its unsaved edits, or says the file was moved to the Trash. Edit from the rendered view opens the editor.
 
-Header buttons are icons with tooltips: search, revert, auto-save, Markdown split, save, the mode group
+Header buttons are icons with tooltips: search, revert, auto-save, line wrap, save, the mode group
 (eye = Preview, page = View, pen = Edit), pane/tab move, close. Find in file: the search icon (or ⌘F) shows a find row
 under the header (field, options, counter and ↑/↓) for a searchable file (case-insensitive, Enter next, ⇧Enter
 previous, Esc or the × inside the field hides the row and its hits, keeping the query; counter `3/12`, first 1,000 hits, then `+`). It searches whatever the tab shows:
@@ -96,11 +100,11 @@ Search hits in the view (every hit tinted yellow, the current one solid yellow w
 
 Find options (remembered): `Aa` match case, `W` whole word, `.*` regular expression (an invalid one says so; Replace may use `$1`, `$&`). Ctrl-F (⌘F is the app's terminal search) focuses the field, also in the editor, where the binding is made in the editor's context so other mods' editors lose their own Ctrl-F and takes a one-line selection as the query. ⌘G / F3 step to the next hit, with Shift the previous. Replace all is one edit.
 
-Editing helpers: ⌘L or Ctrl+G opens a go-to-line field under the header (Enter jumps). Revert (shown with unsaved edits; click twice within 3 s) drops the edits and loads the file from disk. Auto-save (header toggle, remembered in localStorage `files-copy.autosave`) saves 1.5 s after the last edit. The open local file is read again every 3 s while its tab is on screen: if it changed on disk it reloads when untouched, otherwise the footer says so and Revert loads it. F12 in the editor on a Python name jumps to its definition (jedi reads the saved file; the caret moves there). For Markdown in the editor, Split shows the rendered text beside it, following the typing.
+Editing helpers: ⌘L or Ctrl+G opens a go-to-line field under the header (Enter jumps). Revert (shown with unsaved edits; click twice within 3 s) drops the edits and loads the file from disk. Auto-save (header toggle, remembered in localStorage `files-copy.autosave`) saves 1.5 s after the last edit. The open local file is read again every 3 s while its tab is on screen: if it changed on disk it reloads when untouched, otherwise the footer says so and Revert loads it. F12 in the editor on a Python name jumps to its definition (jedi reads the saved file; the caret moves there).
 
 Rendered Markdown opens behind a "Loading…" cover until its pictures are fetched and the text has settled
 (150 ms after the last picture, at most 3 s), then shows in one redraw instead of popping in piece by piece.
-Pictures are fetched when the file's text arrives or changes (open, reload from disk, save, Preview, Split), not
+Pictures are fetched when the file's text arrives or changes (open, reload from disk, save, Preview), not
 from `render()`.
 
 
@@ -148,7 +152,7 @@ back and forward through jumps (file and scroll position); a new jump drops the 
 side buttons work only when mapped to ⌘[ / ⌘] (Logi Options+, SteerMouse, BetterTouchTool): the mod API
 reports only the left, right and middle buttons. The view is read-only with a caret: a click places it, drag or Shift+click selects,
 double-click selects a word, triple-click a line; arrows (Shift extends), Home/End, PageUp/PageDown,
-⌘←/⌘→ (line indent/end), ⌘↑/⌘↓ (file start/end) move it; ⌘A selects all and ⌘C copies. Typing changes nothing there: the Edit button switches to the built-in editor with the same caret or selection (⌘-click definitions are off until View). The wheel scrolls. Other languages have no go-to-definition.
+⌘←/⌘→ (line indent/end), ⌘↑/⌘↓ (file start/end) move it; ⌘A selects all and ⌘C copies. Typing changes nothing there: the Edit button switches to the built-in editor with the same caret or selection (⌘-click definitions are off until View). The wheel scrolls. While a line is wider than the view, a horizontal scrollbar shows at the bottom (drag the thumb, or press beside it to jump). Other languages have no go-to-definition.
 
 ⌘-click (Ctrl-click) on a file path in a terminal opens it in this tab, centred on the line of a `path:line` or `path:line:col` suffix. It gets every local path and asks `file --mime`, so a file without an extension is sorted by its content too: text (SVG included) opens here, binary content with an extension (pictures, PDF, Office files, archives, media) opens in its macOS app (`open`). A binary file without an extension (an executable, a PDF named `invoice`) is left to Herdr's usual opener. Folders, missing files and other machines' files go to Herdr's usual opener. The project root for go-to-definition is the space's folder when the file is in it, else the terminal's folder.
 
@@ -157,14 +161,15 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
   script is the `GOTO` string, so it also runs on remote machines).
 - open.js: `openFile(req)`, the one-tab-per-space opening shared by the panel, its search and link.js.
 - copy.js: the right-click menu (`copyMenu` opens it, `CopyMenu` draws it).
-- send.svg, duplicate.svg: menu icons.
+- send.svg, duplicate.svg, columns.svg (Show Diff): menu icons.
 - fileops.js: Duplicate, the New, Rename and Move to Trash dialog (`FileDialog`) and the record of those changes. trash.svg: its menu icon.
 - search.js: the panel's search in files (`SearchView`: show/hide/render called by main.js) and its rg/grep output parser.
 - link.js: the terminal link handler (`handleLink`); mod.json's `link_handlers` rule picks the paths it gets.
+- wraprows.js: the view's screen rows, with and without line wrap.
 - highlight.js: per-line syntax highlighter for the Python view (copy of `lib/highlight.js`; edit it there and run `scripts/sync-lib`).
 - find.js: the find box's query as a RegExp and its hits (case, word, regex; capped at 1000). Copy of `lib/find.js`; edit it there and run `scripts/sync-lib`.
 - chevron-down.svg, chevron-right.svg, file.svg, folder.svg: tree icons; chevron-left.svg: a sub-menu opening left; spinner.svg: while finding; close.svg: clears the filter; options.svg: the filter options button.
-- Header icons: search.svg, undo.svg (revert), clock.svg (auto-save), columns.svg (split), save.svg, eye.svg / file-text.svg /
+- Header icons: search.svg, undo.svg (revert), clock.svg (auto-save), wrap.svg (line wrap), save.svg, eye.svg / file-text.svg /
   square-pen.svg (Preview / View / Edit), panel-right.svg / expand.svg (to pane / to tab).
 - markdown.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
 - gpui-kit.d.ts, jsconfig.json: editor typings only.

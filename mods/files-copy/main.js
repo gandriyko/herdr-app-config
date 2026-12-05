@@ -10,6 +10,7 @@ import { Markdown, mdVisible, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { REQUEST, PLACE, openFile, NAV, navigate } from "./open.js";
 import { SearchView } from "./search.js";
+import { wrapRows } from "./wraprows.js";
 import { CopyMenu, copyMenu, openExternal } from "./copy.js";
 import { FileDialog, changesSince, moved } from "./fileops.js";
 
@@ -121,8 +122,10 @@ export default class Files extends View {
       this.findInput.on("submit", (e, cx) => this.stepFind(e?.shift ? -1 : 1, cx));
       this.rulerH = 300; this.gotoOpen = false; this.gotoInput = this.dictation.input({ placeholder: "Line number" });
       this.gotoInput.on("submit", (_e, cx) => this.goLine(cx));
-      this.confirmRevert = false; this.split = false; this.autoGen = 0; this.splitGen = 0; this.checking = false;
+      this.confirmRevert = false; this.autoGen = 0; this.checking = false;
       try { this.autosave = localStorage.getItem("files-copy.autosave") === "1"; } catch { this.autosave = false; }
+      // Line wrap, in the view and the editor; unwrapped, both scroll sideways.
+      try { this.wrap = localStorage.getItem("files-copy.wrap") === "1"; } catch { this.wrap = false; }
       // Ctrl-F in the editor (⌘F stays the app's terminal search): the editor's own binding for it (and its automatic
       // marking of the selection's hits) would otherwise take the key, so it is bound here in the editor's context, deeper
       // than this tab; the action reaches this tab's root, and elsewhere nothing handles it.
@@ -516,14 +519,16 @@ export default class Files extends View {
     // Unsaved edits are saved before another file replaces them (as IDEs do); a failed save keeps the file open.
     if (this.dirty) { this.save(cx, (ok, acx) => { if (ok) this.open(req, acx, at); }); return; }
     this.dictation.release(this.code); this.code = null; this.req = req; this.fileError = null; this.status = null; this.dirty = false; this.editable = false; this.lang = null;
-    this.preview = /\.(md|markdown|svg)$/i.test(req.path); // Markdown and SVG open rendered; Source shows the text
-    this.text = null; this.lines = null; this.spans = []; this.hover = null; this.mark = null; this.scrollY = 0; this.scrollX = 0; this.centre = null; this.longest = undefined;
+    // Markdown and SVG open rendered; View shows the text. A search hit or a `path:line` opens the text: only there
+    // is the line marked and the very words tinted.
+    this.preview = /\.(md|markdown|svg)$/i.test(req.path) && !req.find?.q && !req.line;
+    this.text = null; this.lines = null; this.pan = null; this.spans = []; this.hover = null; this.mark = null; this.scrollY = 0; this.scrollX = 0; this.centre = null; this.longest = undefined;
     this.caret = this.anchor = { line: 0, col: 0 }; this.dragging = false; // the selection runs from anchor to caret
     this.md.reset(); // pictures are copied again per opened file: an edited one shows anew
     // Markdown stays covered until its pictures are in and the text has settled, so nothing pops in (see mdPane).
     this.hold = this.preview && /\.(md|markdown)$/i.test(req.path);
     if (this.hold) cx.timer.after(3000, acx => { if (this.req === req) this.uncover(acx); }); // a slow picture can't keep it hidden
-    this.find.list = []; this.fmap = null; this.mdHits = new Set(); this.mdGoto = req.anchor ?? null; this.find.cur = 0; this.confirmRevert = false; this.split = false; this.diskChanged = null;
+    this.find.list = []; this.fmap = null; this.mdHits = new Set(); this.mdGoto = req.anchor ?? null; this.find.cur = 0; this.confirmRevert = false; this.diskChanged = null;
     // A hit from the panel's search in files: the find row opens with its query and options (not remembered).
     if (req.find?.q) { Object.assign(this.find, { q: req.find.q, open: true, case: Boolean(req.find.case), word: Boolean(req.find.word), regex: Boolean(req.find.regex) }); this.findInput.set_value(req.find.q); }
     // A picture is shown, not read as text (local files only: the app draws from its own folder).
@@ -566,10 +571,23 @@ export default class Files extends View {
   caretToMark() { if (this.mark && this.lines?.[this.mark.line] !== undefined) this.caret = this.anchor = { line: this.mark.line, col: this.mark.start }; }
 
   // The pointer as a caret position: the nearest gap between characters.
+  // The view's screen rows (wraprows.js), worked out once per text and width.
+  layout() {
+    const cols = this.wrap ? Math.max(20, Math.floor((this.viewW - this.gutter - 14) / CHAR_W)) : 0;
+    const c = this.rowsOf;
+    if (c?.lines !== this.lines || c.cols !== cols) this.rowsOf = { lines: this.lines, cols, rows: wrapRows(this.lines, cols) };
+    return this.rowsOf.rows;
+  }
+
+  // The caret position `col` characters into screen row v (a row that goes on keeps the caret before its break).
+  inRow(v, col) {
+    const s = this.layout().at(v);
+    return { line: s.line, col: Math.max(s.from, Math.min(s.last ? s.to : s.to - 1, s.from + col)) };
+  }
+
   posAt() {
-    const m = this.mouse, n = this.lines.length;
-    const line = Math.max(0, Math.min(n - 1, Math.floor((m.y + this.scrollY) / ROW)));
-    return { line, col: Math.max(0, Math.min(this.lines[line].length, Math.round((m.x - this.gutter + this.scrollX) / CHAR_W))) };
+    const m = this.mouse, v = Math.max(0, Math.min(this.layout().n - 1, Math.floor((m.y + this.scrollY) / ROW)));
+    return this.inRow(v, Math.round((m.x - this.gutter + this.scrollX) / CHAR_W));
   }
 
   // { s, e } in reading order, or null when nothing is selected.
@@ -589,9 +607,10 @@ export default class Files extends View {
 
   // Scrolls just enough to show the caret.
   reveal() {
-    const { line, col } = this.caret, H = this.viewH, W = this.viewW - this.gutter - 12, x = col * CHAR_W;
-    if (line * ROW < this.scrollY) this.scrollY = line * ROW;
-    else if ((line + 1) * ROW > this.scrollY + H) this.scrollY = (line + 1) * ROW - H;
+    const { line, col } = this.caret, H = this.viewH, W = this.viewW - this.gutter - 12, rows = this.layout(), v = rows.row(line, col);
+    const x = (col - rows.at(v).from) * CHAR_W;
+    if (v * ROW < this.scrollY) this.scrollY = v * ROW;
+    else if ((v + 1) * ROW > this.scrollY + H) this.scrollY = (v + 1) * ROW - H;
     if (x < this.scrollX) this.scrollX = Math.max(0, x - 4 * CHAR_W);
     else if (x > this.scrollX + W - CHAR_W) this.scrollX = x - W + 4 * CHAR_W;
   }
@@ -601,11 +620,13 @@ export default class Files extends View {
     const m = e.modifiers, k = e.key.toLowerCase(), L = this.lines, n = L.length, { line, col } = this.caret;
     const at = (l, c) => { l = Math.max(0, Math.min(n - 1, l)); return { line: l, col: Math.max(0, Math.min(L[l].length, c)) }; };
     const page = Math.max(1, Math.floor(this.viewH / ROW) - 2);
+    // ↑/↓ go by screen rows, keeping the column in the row.
+    const vertical = d => { const rows = this.layout(), v = rows.row(line, col); return this.inRow(Math.max(0, Math.min(rows.n - 1, v + d)), col - rows.at(v).from); };
     const moves = m.platform
       ? { left: () => at(line, L[line].length - L[line].trimStart().length), right: () => at(line, L[line].length), up: () => at(0, 0), down: () => at(n - 1, L[n - 1].length) }
       : { left: () => col > 0 ? at(line, col - 1) : at(line - 1, line > 0 ? L[line - 1].length : 0),
           right: () => col < L[line].length ? at(line, col + 1) : line < n - 1 ? at(line + 1, 0) : at(line, col),
-          up: () => at(line - 1, col), down: () => at(line + 1, col), pageup: () => at(line - page, col), pagedown: () => at(line + page, col),
+          up: () => vertical(-1), down: () => vertical(1), pageup: () => vertical(-page), pagedown: () => vertical(page),
           home: () => at(line, 0), end: () => at(line, L[line].length) };
     if (m.platform && k === "c") { const s = this.selectedText(); if (s) cx.write_to_clipboard(s); }
     else if (m.platform && k === "a") { this.anchor = { line: 0, col: 0 }; this.caret = at(n - 1, L[n - 1].length); cx.notify(); }
@@ -644,15 +665,14 @@ export default class Files extends View {
     // .env while editing: plain text (a grammar spanning lines breaks on one bad quote).
     const language = name.startsWith(".env") ? "text" : LANG[ext] ?? ext;
     this.code = this.dictation.editor({ language, readonly: !this.editable, value: this.text,
-      font_family: settings().font_family, font_size: FONT,
+      font_family: settings().font_family, font_size: FONT, soft_wrap: this.wrap,
       syntax: editorSyntax(t) });
     this.code.on("change", (_e, cx) => {
       const dirty = this.code.value() !== this.text;
       if (dirty !== this.dirty) { this.dirty = dirty; if (dirty) this.status = null; cx.notify(); }
       if (this.find.open && this.find.q && this.findMode() === "editor") this.runFind(cx, false);
-      // Auto-save: 1.5 s after the last edit. Split: the rendered side follows the typing (250 ms after it).
+      // Auto-save: 1.5 s after the last edit.
       if (this.autosave && dirty) { const g = ++this.autoGen; cx.timer.after(1500, acx => { if (g === this.autoGen && this.dirty && this.code) this.save(acx); }); }
-      if (this.split) { const g = ++this.splitGen; cx.timer.after(250, acx => { if (g === this.splitGen) { this.loadPictures(acx); acx.notify(); } }); }
     });
     if (focus) this.code.focus();
   }
@@ -679,7 +699,7 @@ export default class Files extends View {
     if (!this.code || this.dirty) return;
     const text = this.code.value(), before = text.slice(0, this.code.selected_range().start).split("\n");
     this.lines = text.split("\n").map(l => l.replace(/\r$/, "").replace(/\t/g, "    "));
-    this.dictation.release(this.code); this.code = null; this.spans = []; this.longest = undefined; this.lang = null; this.mark = null; this.split = false;
+    this.dictation.release(this.code); this.code = null; this.spans = []; this.longest = undefined; this.lang = null; this.mark = null;
     this.caret = this.anchor = { line: before.length - 1, col: before.at(-1).length }; this.centre = this.caret.line; this.scrollX = 0;
     if (this.find.open) this.runFind(cx, false);
     cx.notify();
@@ -751,9 +771,10 @@ export default class Files extends View {
   wordUnder() {
     const m = this.mouse;
     if (!m || !this.lines || !this.req.path.endsWith(".py")) return null; // definitions: Python only
-    const line = Math.floor((m.y + this.scrollY) / ROW), x = m.x - this.gutter + this.scrollX, col = Math.floor(x / CHAR_W);
-    const text = this.lines[line];
-    if (text === undefined || x < 0 || !/\w/.test(text[col] ?? "")) return null;
+    const rows = this.layout(), v = Math.floor((m.y + this.scrollY) / ROW), x = m.x - this.gutter + this.scrollX;
+    if (v < 0 || v >= rows.n || x < 0) return null;
+    const s = rows.at(v), line = s.line, col = s.from + Math.floor(x / CHAR_W), text = this.lines[line];
+    if (col >= s.to || !/\w/.test(text[col] ?? "")) return null;
     const w = wordAt(text, col);
     return /^\d/.test(text.slice(w.start, w.end)) ? null : { line, ...w };
   }
@@ -814,8 +835,8 @@ export default class Files extends View {
   }
 
   scroll(dy, dx, cx) {
-    const n = this.lines.length, maxY = Math.max(0, (n + 2) * ROW - this.viewH);
-    const maxX = Math.max(0, this.longest * CHAR_W + this.gutter + 40 - this.viewW);
+    const maxY = Math.max(0, (this.layout().n + 2) * ROW - this.viewH);
+    const maxX = this.wrap ? 0 : Math.max(0, this.longest * CHAR_W + this.gutter + 40 - this.viewW);
     this.scrollY = Math.max(0, Math.min(maxY, this.scrollY + dy));
     this.scrollX = Math.max(0, Math.min(maxX, this.scrollX + dx));
     this.track(Boolean(this.cmd), cx); cx.notify();
@@ -830,19 +851,20 @@ export default class Files extends View {
     return this.opens[i];
   }
 
-  // One line's colored pieces: the hovered name underlined, the marked one tinted, the selection shaded.
-  lineSpans(i, t, sel) {
+  // One line's colored pieces: the hovered name underlined, the marked one and the find hits tinted.
+  lineSpans(i, t, from = 0, to = Infinity) {
     const lang = this.lang ??= languageFor(this.req.path) ?? (/\.(py|md|markdown)$/i.test(this.req.path) || this.req.path.split("/").pop().startsWith(".env") ? PY : null);
     const spans = this.spans[i] ??= !lang || this.lines[i].length > 1000 ? [{ text: this.lines[i] }] : editorHighlight(this.lines[i], lang, t, this.req.path, this.openAt(i, lang));
-    const sr = sel && i >= sel.s.line && i <= sel.e.line ? { line: i, start: i === sel.s.line ? sel.s.col : 0, end: i === sel.e.line ? sel.e.col : Infinity } : null;
-    const ms = this.fmap?.get(i) ?? [], cuts = [this.hover, this.mark, sr].filter(w => w?.line === i).concat(ms);
+    const ms = this.fmap?.get(i) ?? [], cuts = [this.hover, this.mark].filter(w => w?.line === i).concat(ms);
     const inside = (w, a, b) => w?.line === i && a >= w.start && b <= w.end;
     const out = [];
     let pos = 0;
     for (const s of spans) {
       const end = pos + s.text.length;
       // Split the piece at every word edge inside it.
-      const edges = [pos, ...cuts.flatMap(w => [w.start, w.end]).filter(e => e > pos && e < end).sort((a, b) => a - b), end];
+      const lo = Math.max(pos, from), hi = Math.min(end, to);
+      if (lo >= hi) { pos = end; continue; }
+      const edges = [lo, ...cuts.flatMap(w => [w.start, w.end]).filter(e => e > lo && e < hi).sort((a, b) => a - b), hi];
       for (let k = 0; k + 1 < edges.length; k++) {
         const a = edges[k], b = edges[k + 1], hov = inside(this.hover, a, b);
         out.push(div().flex_none().text_color(hov ? t.accent : s.color ?? t.foreground)
@@ -850,14 +872,21 @@ export default class Files extends View {
           // The current hit: solid yellow with the background colour as text (syntax colours, often yellow strings, vanish on it).
           .when(Boolean(ms.length) && ms.some(m => a >= m.start && b <= m.end), el => ms.find(m => a >= m.start && b <= m.end).k === this.find.cur
             ? el.bg(t.ansi3).text_color(t.background).rounded(2) : el.bg(t.ansi3 + "55").rounded(2))
-          .when(inside(sr, a, b), el => el.bg(t.selection))
           .child(s.text.slice(a - pos, b - pos)));
       }
       pos = end;
     }
-    // A selection that runs past the line end shades the newline too.
-    if (sr?.end === Infinity) out.push(div().flex_none().w(CHAR_W / 2).h(ROW - 4).bg(t.selection));
     return out;
+  }
+
+  // The selection on the screen row of line i's characters [from, to), as a box behind the text (`end`: the line's last
+  // row, so a selection running past it shades the newline too). A box, not a cut into pieces: cutting the text there
+  // shifts it a little, and it jumped as the selection moved (as in wb-diff).
+  selectionBox(sel, i, from, to, end, t) {
+    if (!sel || i < sel.s.line || i > sel.e.line) return null;
+    const a = Math.max(from, i === sel.s.line ? sel.s.col : 0);
+    const b = i === sel.e.line ? Math.min(sel.e.col, to) : end ? to + 0.5 : to;
+    return b > a ? div().absolute().top(0).h(ROW).left((a - from) * CHAR_W - this.scrollX).w((b - a) * CHAR_W).bg(t.selection) : null;
   }
 
   // Faint vertical lines at every 2nd column inside a line's indent (from column 0), as the editor draws them.
@@ -867,39 +896,78 @@ export default class Files extends View {
     return out;
   }
 
+  // The view's horizontal scrollbar, while some line is wider than the view: the thumb drags, a press beside it jumps.
+  hbar(t) {
+    const maxX = this.longest * CHAR_W + this.gutter + 40 - this.viewW, visible = this.viewW - this.gutter, track = visible - 12;
+    if (this.wrap || maxX <= 0 || track <= 40) return null;
+    const w = Math.max(32, track * visible / (visible + maxX)), per = maxX / Math.max(1, track - w); // scroll px per thumb px
+    const clamp = x => Math.max(0, Math.min(maxX, x));
+    return div().id("files-hbar").absolute().left(this.gutter).bottom(1).w(track).h(12).cursor_default()
+      .on_mouse_down("left", (e, cx) => {
+        const z = settings().zoom || 1, at = e.local_position ? e.local_position.x / z : null, x = this.scrollX / per;
+        if (at !== null && (at < x || at > x + w)) this.scrollX = clamp((at - w / 2) * per);
+        this.pan = { from: e.position.x, scroll: this.scrollX, per, max: maxX };
+        cx.stop_propagation(); cx.notify();
+      })
+      .child(div().absolute().left(Math.min(this.scrollX, maxX) / per).top(3).w(w).h(6).rounded(3).bg(t.border).hover(s => s.bg(t.dim)));
+  }
+
+  // The view keeps the line at its top.
+  toggleWrap(cx) {
+    const view = !this.code && this.lines && this.gutter ? this.layout() : null;
+    const top = view?.n ? view.at(Math.min(view.n - 1, Math.floor(this.scrollY / ROW))).line : null;
+    this.wrap = !this.wrap; try { localStorage.setItem("files-copy.wrap", this.wrap ? "1" : "0"); } catch {}
+    this.code?.set_soft_wrap(this.wrap);
+    if (top !== null) { this.scrollX = 0; this.scrollY = this.layout().row(top, 0) * ROW; }
+    cx.notify();
+  }
+
   codeView(t) {
     const n = this.lines.length, H = this.viewH;
     this.gutter = Math.max(2, String(n).length) * CHAR_W + 33.5;
     this.longest ??= this.lines.reduce((m, l) => Math.max(m, l.length), 0);
+    const view = this.layout(), total = (view.n + 2) * ROW;
+    if (this.wrap) this.scrollX = 0;
     if (Number.isInteger(this.centre) && this.sized) { // the found line in the middle of the view
-      this.scrollY = Math.max(0, Math.min((n + 2) * ROW - H, this.centre * ROW - (H - ROW) / 2)); this.centre = null;
+      const v = view.row(this.centre, this.caret.line === this.centre ? this.caret.col : 0);
+      this.scrollY = Math.max(0, Math.min(total - H, v * ROW - (H - ROW) / 2)); this.centre = null;
     }
-    const first = Math.floor(this.scrollY / ROW), last = Math.min(n, first + Math.ceil(H / ROW) + 1);
-    const total = (n + 2) * ROW, thumb = total > H ? Math.max(24, H * H / total) : 0;
+    // A narrower or wider wrap has fewer or more rows; not before the real size is known (a restored place would be lost).
+    if (this.sized) this.scrollY = Math.max(0, Math.min(this.scrollY, Math.max(0, total - H)));
+    const first = Math.floor(this.scrollY / ROW), last = Math.min(view.n, first + Math.ceil(H / ROW) + 1);
+    const thumb = total > H ? Math.max(24, H * H / total) : 0;
     const rows = [], sel = this.selection();
-    for (let i = first; i < last; i++) rows.push(h_flex().h(ROW).flex_none().items_center().whitespace_nowrap()
-      .when(this.mark?.line === i, el => el.bg(t.hover))
-      .child(div().w(this.gutter - 25.6).mr(25.6).flex_none().text_right().text_size(FONT).text_color(this.fmap?.has(i) ? t.ansi3 : this.caret.line === i ? t.foreground : mixHex(t.foreground, t.background, 0.6)).when(Boolean(this.fmap?.has(i)), e => e.font_semibold()).child(String(i + 1)))
-      .child(div().flex_1().min_w(0).overflow_hidden().child(h_flex().relative().left(-this.scrollX).children([...this.guides(i, t), ...this.lineSpans(i, t, sel)]))));
-    const z = () => settings().zoom || 1, caretX = this.gutter + this.caret.col * CHAR_W - this.scrollX;
+    for (let v = first; v < last; v++) {
+      const { line: i, from, to, last: end } = view.at(v), box = this.selectionBox(sel, i, from, to, end, t);
+      rows.push(h_flex().h(ROW).flex_none().items_center().whitespace_nowrap()
+        .when(this.mark?.line === i, el => el.bg(t.hover))
+        .child(div().w(this.gutter - 25.6).mr(25.6).flex_none().text_right().text_size(FONT).text_color(this.fmap?.has(i) ? t.ansi3 : this.caret.line === i ? t.foreground : mixHex(t.foreground, t.background, 0.6)).when(Boolean(this.fmap?.has(i)), e => e.font_semibold()).child(from ? "" : String(i + 1)))
+        .child(h_flex().flex_1().min_w(0).h(ROW).relative().overflow_hidden().items_center()
+          .when(Boolean(box), el => el.child(box))
+          .child(h_flex().relative().left(-this.scrollX).children([...(from ? [] : this.guides(i, t)), ...this.lineSpans(i, t, from, end ? Infinity : to)]))));
+    }
+    const caretRow = view.row(this.caret.line, this.caret.col);
+    const z = () => settings().zoom || 1, caretX = this.gutter + (this.caret.col - view.at(caretRow).from) * CHAR_W - this.scrollX;
     return div().id("files-py").flex_1().min_h(0).relative().overflow_hidden().track_focus(this.handle)
       .font_family(settings().font_family ?? "JetBrains Mono").text_size(FONT)
       .when(Boolean(this.hover), el => el.cursor_pointer()).when(!this.hover, el => el.cursor_text())
       .on_size_change((s, cx) => { const h = s.height / z(), w = s.width / z(); if (h !== this.viewH || w !== this.viewW || !this.sized) { this.viewH = h; this.viewW = w; this.sized = true; cx.notify(); } })
       .on_mouse_move((e, cx) => {
         this.mouse = { x: e.local_position.x / z(), y: e.local_position.y / z() };
+        if (this.pan) { const p = this.pan; this.scrollX = Math.max(0, Math.min(p.max, p.scroll + (e.position.x - p.from) / z() * p.per)); cx.notify(); return; }
         if (this.dragging) { const p = this.posAt(); if (p.line !== this.caret.line || p.col !== this.caret.col) { this.caret = p; cx.notify(); } }
         this.track(e.modifiers.platform, cx);
       })
       .on_modifiers_changed((e, cx) => this.track(e.modifiers.platform, cx))
-      .on_hover((hovered, cx) => { if (!hovered) { this.mouse = null; this.dragging = false; this.track(false, cx); } })
+      .on_hover((hovered, cx) => { if (!hovered) { this.mouse = null; this.dragging = false; this.pan = null; this.track(false, cx); } })
       .on_mouse_down("left", (e, cx) => this.press(e, cx))
-      .on_mouse_up("left", () => { this.dragging = false; })
+      .on_mouse_up("left", () => { this.dragging = false; this.pan = null; })
       .on_scroll_wheel((e, cx) => { this.scroll(-e.delta.y / z(), -e.delta.x / z(), cx); cx.stop_propagation(); })
       .on_key_down((e, cx) => this.key(e, cx))
       .child(v_flex().absolute().left(0).right(0).top(first * ROW - this.scrollY).children(rows))
-      .when(caretX >= this.gutter, el => el.child(div().absolute().left(caretX).top(this.caret.line * ROW - this.scrollY + 1.5).w(1.5).h(ROW - 3).bg(t.foreground)))
-      .when(thumb > 0, el => el.child(div().absolute().right(2).top(this.scrollY / Math.max(1, total - H) * (H - thumb)).w(6).h(thumb).rounded(3).bg(t.border)));
+      .when(caretX >= this.gutter, el => el.child(div().absolute().left(caretX).top(caretRow * ROW - this.scrollY + 1.5).w(1.5).h(ROW - 3).bg(t.foreground)))
+      .when(thumb > 0, el => el.child(div().absolute().right(2).top(this.scrollY / Math.max(1, total - H) * (H - thumb)).w(6).h(thumb).rounded(3).bg(t.border)))
+      .map(el => { const bar = this.hbar(t); return bar ? el.child(bar) : el; });
   }
 
   // ---- tab: images ----
@@ -1140,7 +1208,8 @@ export default class Files extends View {
   // The editor, with the strip of hits beside it while a search has hits.
   editorPane(t) {
     return h_flex().flex_1().min_w(0).min_h(0)
-      .child(div().flex_1().min_w(0).h_full().relative().child(Editor.new(this.code).absolute().inset_0()))
+      // 8 px at the left, as the read-only view has: the editor puts its line numbers right at its edge.
+      .child(div().flex_1().min_w(0).h_full().relative().child(Editor.new(this.code).absolute().top(0).bottom(0).right(0).left(8)))
       .when(this.find.mode === "editor" && this.find.list.length > 0, el => el.child(this.ruler(t)));
   }
   findBar(t) {
@@ -1280,7 +1349,8 @@ export default class Files extends View {
           cx => this.revert(cx), this.confirmRevert, this.confirmRevert ? t.ansi1 : null)))
         .when(Boolean(this.code) && this.editable, el => el.child(button("files-auto", "clock", this.autosave ? "Auto-save on: saves 1.5 s after the last edit" : "Auto-save off (click to save 1.5 s after the last edit)",
           cx => { this.autosave = !this.autosave; try { localStorage.setItem("files-copy.autosave", this.autosave ? "1" : "0"); } catch {} if (this.autosave && this.dirty) this.save(cx); cx.notify(); }, this.autosave)))
-        .when(Boolean(this.code) && !this.preview && /\.(md|markdown)$/i.test(path), el => el.child(button("files-split", "columns", this.split ? "Hide the rendered Markdown" : "Show the rendered Markdown beside the editor", cx => { this.split = !this.split; if (this.split) this.loadPictures(cx); cx.notify(); }, this.split)))
+        .when(Boolean(this.code || this.lines) && !this.preview && !this.raster, el => el.child(button("files-wrap", "wrap", this.wrap ? "Line wrap on (click to scroll long lines sideways)" : "Wrap long lines",
+          cx => this.toggleWrap(cx), this.wrap)))
         .when(this.dirty, el => el.child(button("files-save", "save", this.saving ? "Saving…" : "Save (⌘S)", cx => this.save(cx), false, t.accent)))
         // One mode group for every file: View (the read-only text), Edit (the editor), and for Markdown and SVG also Preview
         // (rendered / the picture as saved; with unsaved edits as typed). View is off while edits are unsaved.
@@ -1302,9 +1372,6 @@ export default class Files extends View {
         : this.preview && (this.code || this.lines) ? this.mdPane(t, cx)
         // A fixed box (absolute, inset 0) instead of flex sizing: sized by flex the editor grew with its text,
         // so nothing overflowed and the wheel didn't scroll (as with the Changes list).
-        : this.split && this.code && /\.(md|markdown)$/i.test(path) ? h_flex().flex_1().min_h(0)
-          .child(this.editorPane(t))
-          .child(div().w(1).h_full().flex_none().bg(t.border)).child(this.mdPane(t, cx))
         : this.code ? this.editorPane(t)
         : this.lines ? this.codeView(t)
         : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…"))
