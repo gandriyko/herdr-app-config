@@ -6,7 +6,7 @@ install: copy the folder mods/wb-diff into ~/.config/herdr-app/mods/wb-diff
 place: none
 needs: [git]
 shared_keys: [files-copy.open (files-copy's request, written by the Open in Files button)]
-reads_keys: [wb.diff.request (written by the Changes panel), changes-copy.nav (written by the Changes panel: mouse back / forward)]
+reads_keys: [wb.diff.request (written by the Changes panel and files-copy's Show Diff), changes-copy.nav (written by the Changes panel: mouse back / forward)]
 commands: [wb-diff.paste-dictation, tab.close, tab.new / tab.select / tab.rename (files-copy's file tab)]
 ---
 
@@ -25,7 +25,7 @@ PhpStorm/Zed-style diff in a main-area tab. It loads `git diff` for every file i
 localStorage keys `wb-diff.wrap` ("1" when line wrap is on; the old `wrap` key is read once as a fallback) `wb-diff.layout` ("unified", the default, or "split") and `wb-diff.mode` ("diff", the default: hunks only, or "file": whole files). Reads the shared request `wb.diff.request` `{ root, on, path, against, status, fresh, commit, files, space, ts }`, where `files` is an optional list of `[path, status, fresh, add, del]` (without it only `path` is shown); first open gets it through props.
 
 ## Notes
-No polling: render() notices a newer `wb.diff.request` (shared state changes rerun it) and schedules the load with a one-shot timer. `wb.diff.request` is a documented contract with changes-copy (writer); optional where read, works without a request (shows nothing). Caps: 300 files, 20000 lines per file, 100000 lines in all (files past it show a note); git calls time out at 60 s. File texts read for revealing are dropped on the next load. Esc closes the tab.
+No polling: render() notices a newer `wb.diff.request` (shared state changes rerun it) and schedules the load with a one-shot timer. `wb.diff.request` is a documented contract with changes-copy and files-copy (writers); optional where read, works without a request (shows nothing). Caps: 300 files, 20000 lines per file, 100000 lines in all (files past it show a note); git calls time out at 60 s. File texts read for revealing are dropped on the next load. Esc closes the tab.
 - The mouse's back and forward buttons step through the files shown before in this tab (the last 20). Back with no earlier file closes the diff (not the space's only tab).
 
 Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

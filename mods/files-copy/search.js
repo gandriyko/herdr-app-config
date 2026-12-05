@@ -209,7 +209,7 @@ export class SearchView {
       .child(div().flex_1().min_h(0).relative().px(6).pt(6)
         .child(v_virtual_list("files-search-list", rows.length, ROW, i => String(i), range => rows.slice(range.start, range.end).map(r => this.row(r, t)))
           .track_scroll(this.scroll).on_item_click((k, cx) => this.open(rows[Number(k)]?.k, cx))
-          .on_item_secondary_click(k => { const r = rows[Number(k)], path = r?.path ?? r?.hit.path; if (path) copyMenu(this.root, path, this.on); }).size_full())
+          .on_item_secondary_click((k, e) => { const r = rows[Number(k)], path = r?.path ?? r?.hit.path; if (path) copyMenu(this.root, path, this.on, e.position, false, null, this.floor); }).size_full())
         .child(Scrollbar.vertical("files-search-list").viewport_from_layout().absolute().inset_0()))
       .when(Boolean(status), el => el.child(note(status)))
       .when(Boolean(res?.error), el => el.child(note(res.error, t.ansi1)));

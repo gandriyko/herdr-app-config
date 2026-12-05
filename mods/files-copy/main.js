@@ -11,6 +11,7 @@ import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { REQUEST, PLACE, openFile, NAV, navigate } from "./open.js";
 import { SearchView } from "./search.js";
 import { CopyMenu, copyMenu, openExternal } from "./copy.js";
+import { FileDialog, changesSince, moved } from "./fileops.js";
 
 const PY = languageFor("x.py");
 // ponytail: CHAR_W assumes a monospace font at 0.6 em (JetBrains Mono, Menlo, SF Mono); another font puts the underline off.
@@ -103,7 +104,9 @@ export default class Files extends View {
   init(_props, cx) {
     this.dictation = new DictationInputs("files-copy", cx);
     const p = props();
-    if (p?.copy) { this.copyMenu = new CopyMenu(p, cx); return; } // the right-click copy menu
+    if (p?.copy) { this.copyMenu = new CopyMenu(p, cx); return; } // the right-click menu
+    if (p?.fileop) { this.fileDialog = new FileDialog(p, this.dictation, cx); return; } // its Rename / Move to Trash dialog
+    this.changed = Date.now(); // renames and deletes (fileops.js) newer than this are still to be applied
     if (p?.unsaved) { this.saving = false; this.saveError = null; return; } // the "Save changes?" dialog
     if (p?.path) { // the file tab
       this.tab = true; this.back = []; this.fwd = []; this.space = p.space ?? null;
@@ -208,7 +211,7 @@ export default class Files extends View {
         search: this.finderPlace === this.context.key ? this.finder.state() : this.saved.get(this.context.key)?.search });
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.marks = {}; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
+      this.pending = new Set(); this.marks = {}; this.untracked = new Set(); this.top = null; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
       this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0;
       const query = saved?.query ?? "";
       this.query = query.trim().toLowerCase();
@@ -235,10 +238,15 @@ export default class Files extends View {
       try {
         for (const path of ["", ...this.folders]) {
           if (!this.current(context)) return;
-          await this.loadFolder(path, context);
+          try { await this.loadFolder(path, context); }
+          catch (e) {
+            // An open folder that is gone (renamed, deleted) closes; only the root's failure is the panel's error.
+            if (!path || !String(e).includes("Cannot list")) throw e;
+            if (this.current(context)) { this.folders.delete(path); this.entries.delete(path); }
+          }
         }
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-        const marks = {}, ignored = new Set();
+        const marks = {}, untracked = new Set(), ignored = new Set();
         if (top?.code === 0) {
           // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
           // Ignored paths, relative to cwd: an ignored folder comes as one "dir/" entry, its insides not listed.
@@ -249,11 +257,12 @@ export default class Files extends View {
           if (ig?.code === 0) for (const p of ig.stdout.split("\0")) if (p) ignored.add(p);
           if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
             const xy = entry.slice(0, 2);
+            if (xy === "??") untracked.add(`${top.stdout.trim()}/${entry.slice(3)}`);
             marks[`${top.stdout.trim()}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
           }
         }
         if (!this.current(context)) return;
-        this.marks = marks; this.ignored = ignored; this.error = null; this.watch(cwd, cx);
+        this.marks = marks; this.untracked = untracked; this.top = top?.code === 0 ? top.stdout.trim() : null; this.ignored = ignored; this.error = null; this.watch(cwd, cx);
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
         if (this.context === context) {
@@ -382,7 +391,10 @@ export default class Files extends View {
         const full = `${this.root.replace(/\/+$/, "")}/${path}`;
         if (!this.on) cx.spawn(() => openExternal(full));
       })
-      .on_mouse_down("right", () => copyMenu(this.root, path, this.on))
+      .on_mouse_down("right", e => {
+        const key = `${this.root}/${path}`;
+        copyMenu(this.root, path, this.on, e.position, dir, !dir && mark ? { top: this.top, status: mark, fresh: this.untracked.has(key) } : null, this.floor);
+      })
       .child(dir ? svg(`mods/files-copy/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
       .child(svg(`mods/files-copy/${dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(dim ? t.dim : t.muted))
       .child(div().flex_1().min_w(0).truncate().child(name))
@@ -418,7 +430,63 @@ export default class Files extends View {
     return out;
   }
 
+  // A change made from the menu: after a rename or delete, open folders, the marked file and the filter's list
+  // follow; a new file or folder gets its parents opened, and a new file opens. Then a reload (another machine's
+  // folder has no watch).
+  panelChanges(cx) {
+    const list = changesSince(this.changed);
+    if (!list.length) return;
+    this.changed = list.at(-1).ts;
+    cx.timer.after(0, acx => {
+      const base = `${String(this.root).replace(/\/+$/, "")}/`;
+      for (const c of list) {
+        if (c.on !== (this.on ?? null) || !(c.made ?? c.from).startsWith(base)) continue;
+        if (c.made) {
+          const rel = c.made.slice(base.length), parts = rel.split("/");
+          for (let i = 1; i < parts.length; i++) this.folders.add(parts.slice(0, i).join("/"));
+          if (!c.dir) { if (this.all) this.all = { ...this.all, paths: [...this.all.paths, rel] }; this.pick(rel, acx); }
+          continue;
+        }
+        // The new relative path; null: it was under a deleted one.
+        const map = p => { const full = moved(base + p, c); return full === undefined ? p : full === null ? null : full.slice(base.length); };
+        const keep = p => p !== null;
+        this.folders = new Set([...this.folders].map(map).filter(keep));
+        this.entries = new Map([...this.entries].map(([p, e]) => [p && map(p), e]).filter(([p]) => keep(p)));
+        if (this.file) this.file = map(this.file);
+        this.cursor = null;
+        if (this.all) this.all = { ...this.all, paths: this.all.paths.map(map).filter(keep) };
+      }
+      this.refresh(acx);
+      if (this.searching) this.finder.run(acx);
+      acx.notify();
+    });
+  }
+
   // ---- tab: one file, full height ----
+
+  // The shown file (or a folder above it) was renamed: the path changes in place, so unsaved edits stay and are
+  // saved to the new name. Deleted: only said, the text stays on screen. Returns true after a rename.
+  tabChanges() {
+    const list = changesSince(this.changed);
+    if (!list.length || !this.req) return false;
+    this.changed = list.at(-1).ts;
+    let renamed = false;
+    for (const c of list) {
+      const follow = place => {
+        if ((place.on ?? null) !== c.on) return false;
+        const root = `${String(place.root).replace(/\/+$/, "")}/`;
+        const full = moved(place.path.startsWith("/") ? place.path : root + place.path, c);
+        if (!full) return full === null;
+        place.path = full.startsWith(root) ? full.slice(root.length) : full;
+        return false;
+      };
+      for (const place of [...this.back, ...this.fwd]) follow(place);
+      const before = this.req.path;
+      if (follow(this.req)) this.status = "This file was moved to the Trash";
+      else if (this.req.path !== before) renamed = true;
+    }
+    return renamed;
+  }
 
   // A newer request (another file clicked in the panel): render() reruns when shared state changes, so no
   // poll. The load runs from a timer callback, because a task spawned with render's cx never runs.
@@ -620,6 +688,7 @@ export default class Files extends View {
   // Writes the editor's text, only if the file on disk is still what was read (else says so and keeps the edits).
   // then(ok, cx) runs after.
   save(cx, then) {
+    this.tabChanges();
     if (!this.code || !this.dirty || this.saving) { then?.(!this.dirty, cx); return; }
     const req = this.req, value = this.code.value();
     this.saving = true; cx.notify();
@@ -640,6 +709,7 @@ export default class Files extends View {
   close() {
     this.dictation?.clear();
     this.finder?.hide();
+    if (this.tab) this.tabChanges();
     if (!this.tab || !this.dirty || !this.code) return;
     openOverlay({ mod: "files-copy", kind: "dialog", width: 440, height: 150,
       props: { unsaved: { path: this.full(this.req.path), text: this.code.value(), expected: this.text } } });
@@ -907,6 +977,7 @@ export default class Files extends View {
   // Reads the file again every few seconds: untouched in the tab, it reloads; with unsaved edits it only says so.
   // ponytail: a read per 3 s of the one open local file (≤ 400,000 chars) while its tab is on screen.
   checkDisk(cx) {
+    this.retitle(this.tabChanges(), cx);
     const req = this.req;
     if (!req || req.on || this.raster || this.saving || this.checking || this.text === null || this.fileError || window()?.visible === false || !this.shownTab()) return;
     this.checking = true;
@@ -921,6 +992,12 @@ export default class Files extends View {
       } catch {}
       finally { this.checking = false; }
     });
+  }
+
+  // A renamed file renames its tab (not a tab it shares with terminals).
+  retitle(renamed, cx) {
+    if (!renamed) return;
+    cx.timer.after(0, () => { const me = this.myPane(); if (me && !me.split) run("tab.rename", { id: me.tab, name: this.req.path.split("/").pop() }); });
   }
 
   // Revert: asks twice (the second click within 3 s), then loads the file from disk and drops the edits.
@@ -1192,7 +1269,7 @@ export default class Files extends View {
         .child(h_flex().flex_1().min_w(0).child(div().id("files-copy-path").min_w(0).truncate().text_size(12).cursor_pointer()
           .text_color(this.copied ? t.ansi2 : t.dim).hover(s => s.text_color(this.copied ? t.ansi2 : t.foreground))
           .tooltip(this.copied ? "Copied" : "Click to copy the full path, right-click to open or copy")
-          .on_mouse_down("right", () => copyMenu(this.req.root, path, this.req.on))
+          .on_mouse_down("right", e => copyMenu(this.req.root, path, this.req.on, e.position))
           .on_click((_e, cx) => {
             cx.write_to_clipboard(this.full(path)); this.copied = true; cx.notify();
             cx.timer.after(1500, acx => { this.copied = false; acx.notify(); });
@@ -1242,11 +1319,15 @@ export default class Files extends View {
     const themeKey = [t.foreground, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join();
     if (themeKey !== this.themeKey) { this.themeKey = themeKey; this.spans = []; }
     if (this.copyMenu) return this.copyMenu.render();
+    if (this.fileDialog) return this.fileDialog.render(cx);
     if (props()?.unsaved) return this.saveDialog(t);
-    if (this.tab) { this.pickRequest(cx); this.pickNav(cx); return this.renderTab(t, cx); }
+    if (this.tab) { this.retitle(this.tabChanges(), cx); this.pickRequest(cx); this.pickNav(cx); return this.renderTab(t, cx); }
     const k = key();
     if (k !== null && k !== this.context?.key) this.refresh(cx);
+    this.panelChanges(cx);
     return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+      // The panel's bottom edge, for the right-click menu (copy.js); no redraw.
+      .on_mouse_move(e => { if (e.bounds) this.floor = this.finder.floor = e.bounds.y + e.bounds.height; })
       .on_mouse_down("back", () => navigate(spaces().find(s => s.active)?.id, -1))
       .on_mouse_down("forward", () => navigate(spaces().find(s => s.active)?.id, 1))
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
@@ -1258,7 +1339,10 @@ export default class Files extends View {
               .when(this.searching !== on, el => el.cursor_pointer().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
                 .on_click((_e, cx) => this.toggleSearch(on, cx)))
               .child(svg(`mods/files-copy/${icon}.svg`).size(13).flex_none()).child(label))))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(this.root?.split(/[\\/]/).pop() ?? "")))
+        // A right click on the folder's name: the menu for the folder itself (a new file or folder at the top level).
+        .child(div().id("files-root").flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
+          .on_mouse_down("right", e => { if (this.root) copyMenu(this.root, this.root.replace(/\/+$/, ""), this.on, e.position, true); })
+          .child(this.root?.split(/[\\/]/).pop() ?? "")))
       .when(this.searching, el => el.child(this.finder.render(cx, cx => this.toggleSearch(false, cx))))
       .when(!this.searching, el => el.child(h_flex().px(8).pt(8).gap(6).flex_none().items_center().child(div().id("files-search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

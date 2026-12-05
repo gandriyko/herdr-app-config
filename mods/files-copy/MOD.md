@@ -4,10 +4,10 @@ summary: File tree (clone of files) that opens a file in its own tab to view or 
 source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/files-copy
 install: copy the folder mods/files-copy into ~/.config/herdr-app/mods/files-copy
 place: none
-needs: [sh, git, find (filter outside git), rg (content search; grep without it), uv (uvx fetches jedi on first use; Python go-to-definition only), curl (web images in Markdown), xdg-open (the menu's Open, Linux only)]
-shared_keys: [files-copy.open, files-copy.exclude, files-copy.place, files-copy.nav]
+needs: [sh, git, find (filter outside git), rg (content search; grep without it), uv (uvx fetches jedi on first use; Python go-to-definition only), curl (web images in Markdown), xdg-open (the menu's Open, Linux only), trash or gio (the menu's Move to Trash)]
+shared_keys: [files-copy.open, files-copy.exclude, files-copy.place, files-copy.nav, files-copy.changed, wb.diff.request]
 reads_keys: [wb.diff.request (root of the focused diff tab; optional)]
-commands: [files-copy.paste-dictation, tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close, overlay mod files-copy (copy menu, save dialog)]
+commands: [files-copy.paste-dictation, pane.focus and terminal.paste (Send to Agent), tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close, overlay mod files-copy (right-click menu, new / rename / trash dialog, save dialog), mod wb-diff (tab)]
 ---
 
 ## What it does
@@ -63,7 +63,7 @@ beside a terminal (`pane.split` right of the tab it was opened from, the request
 closes its tab; in a pane the button reads "As tab" and does the reverse. The last move is remembered (shared
 `files-copy.place`): after "As pane", a file opened from the panel when the space has no viewer opens as a pane right of
 the shown tab's focused terminal (a tab when that tab has no terminal). Either way it stays the space's one viewer: the panel's
-clicks select its tab, and a tab with terminals keeps its name. A click on the path in the header puts the file's full path on the clipboard ("Copied" shows for 1.5 s). A double click on a file row in the tree or the filtered tree also opens the file in the default app (as the menu's Open below). A right click on that path, on a file or folder row (tree, filtered tree) or on a search result opens a popup: Open (in the system's default app: `open` on macOS, `xdg-open` on Linux; a folder opens in the file manager; absent for another machine's files and on Windows), Copy name, Copy relative path (to the panel's folder; absent for a file outside it), Copy full path (↑/↓, Enter, Esc; a failed Open posts a notification). Edit from the rendered view opens the editor.
+clicks select its tab, and a tab with terminals keeps its name. A click on the path in the header puts the file's full path on the clipboard ("Copied" shows for 1.5 s). A double click on a file row in the tree or the filtered tree also opens the file in the default app (as the menu's Open below). A right click on that path, on a file or folder row (tree, filtered tree) or on a search result opens a popup: Open (in the system's default app: `open` on macOS, `xdg-open` on Linux; a folder opens in the file manager; absent for another machine's files and on Windows), Show Diff (tree and filtered tree, a file with a git mark: against HEAD in the space's `wb-diff` tab, a warning toast without that mod), Reveal in Finder (`open -R`; on Linux Show in File Manager opens the containing folder; absent as Open), Send to Agent (puts `@<full path> ` into the input of the space's most recently active agent that isn't blocked, and focuses it, without Enter; it goes through the clipboard; without such an agent the text stays on the clipboard and a notification says so), Duplicate (`name copy.ext`, then `copy 2`, …, beside the original, a folder with its contents; the copy of a file opens; absent as Rename), New File… and New Folder… (inside a folder, beside a file; a right click on the folder name in the panel's header makes them at the top level; the dialog takes a name, never overwrites; the parents open and a new file opens in the viewer; absent outside the folder and for local files on Windows), Rename…, Move to Trash…, and Copy, whose sub-menu with Name, Relative path (to the panel's folder) and Full path shows beside it on hover (to the left when it fits there, else to the right; near the panel's bottom the menu opens upwards from the pointer; ↑/↓, Enter, the arrow towards the sub-menu enters it and the other leaves it, Esc; a failed Open posts a notification). Rename and Move to Trash are absent for a file outside the folder; Rename also for local files on Windows, Move to Trash also for another machine's files and on Windows. Each asks in a dialog (an error stays in it). Rename takes a name, not a path (the name without extension is preselected), and never overwrites. Move to Trash uses `trash` (macOS 15+) or `gio trash`, never `rm`. After either, open folders and the marked file follow, and a viewer showing the file (or one under the folder) takes the new path with its unsaved edits, or says the file was moved to the Trash. Edit from the rendered view opens the editor.
 
 Header buttons are icons with tooltips: search, revert, auto-save, Markdown split, save, the mode group
 (eye = Preview, page = View, pen = Edit), pane/tab move, close. Find in file: the search icon (or ⌘F) shows a find row
@@ -156,12 +156,14 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - main.js: the panel (tree), the file tab (same class, opened with props) and go-to-definition (the jedi
   script is the `GOTO` string, so it also runs on remote machines).
 - open.js: `openFile(req)`, the one-tab-per-space opening shared by the panel, its search and link.js.
-- copy.js: the right-click open / copy menu (`copyMenu` opens it, `CopyMenu` draws it).
+- copy.js: the right-click menu (`copyMenu` opens it, `CopyMenu` draws it).
+- send.svg, duplicate.svg: menu icons.
+- fileops.js: Duplicate, the New, Rename and Move to Trash dialog (`FileDialog`) and the record of those changes. trash.svg: its menu icon.
 - search.js: the panel's search in files (`SearchView`: show/hide/render called by main.js) and its rg/grep output parser.
 - link.js: the terminal link handler (`handleLink`); mod.json's `link_handlers` rule picks the paths it gets.
 - highlight.js: per-line syntax highlighter for the Python view (copy of `lib/highlight.js`; edit it there and run `scripts/sync-lib`).
 - find.js: the find box's query as a RegExp and its hits (case, word, regex; capped at 1000). Copy of `lib/find.js`; edit it there and run `scripts/sync-lib`.
-- chevron-down.svg, chevron-right.svg, file.svg, folder.svg: tree icons; spinner.svg: while finding; close.svg: clears the filter; options.svg: the filter options button.
+- chevron-down.svg, chevron-right.svg, file.svg, folder.svg: tree icons; chevron-left.svg: a sub-menu opening left; spinner.svg: while finding; close.svg: clears the filter; options.svg: the filter options button.
 - Header icons: search.svg, undo.svg (revert), clock.svg (auto-save), columns.svg (split), save.svg, eye.svg / file-text.svg /
   square-pen.svg (Preview / View / Edit), panel-right.svg / expand.svg (to pane / to tab).
 - markdown.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
@@ -170,6 +172,9 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 ## Settings and data
 - Shared state `files-copy.open` ({ space, root, on, path, line?, col?, find?, ts }; line and col 1-based; find: { q, case, word, regex } the find row opens with): written by the panel on a click, by link.js (and by
   wb-diff's Open in Files button: a documented contract, keep the shape), read by that space's file tab.
+- Shared state `files-copy.changed` ([{ on, from, to, ts } or { on, made, dir, ts }], full paths, `to` null for the Trash;
+  the last 20): written by the new / rename / trash dialog, read by the panel and the file tab.
+- Shared state `wb.diff.request`: written by Show Diff (the Changes panel's contract with wb-diff, one file).
 - `localStorage` `files-copy.hidden`: "1" when dot files are shown.
 - `localStorage` `files-copy.search`: the search's { case, word, regex }.
 - Exclude masks: globs on a file or folder name (`*`, `?`), e.g. `__pycache__, *.pyc`; matching files and folders
