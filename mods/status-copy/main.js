@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, HoverCard } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify, appHome } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, readTextFile, focused, nextCommand, notify, appHome } from "herdr";
 
 import { Voice } from "./voice.js";
 import { formatShortcut } from "./shortcut.js";
@@ -60,6 +60,12 @@ const keyOf = (sp, ps) => JSON.stringify([sp?.machine ?? null, place(sp, ps)]);
 const PICKER = { width: 460, height: 560 };
 // Git dir paths that move a branch or ahead/behind: any HEAD (also worktrees/<name>/HEAD), local and remote refs.
 const REFS = /(^|\/)(HEAD|packed-refs)$|\/refs\/(heads|remotes)\//;
+
+// The focused agent's model, effort and context fill: one small JSON per terminal, written by
+// helpers/agent-info.sh (Claude Code's status line, Codex's UserPromptSubmit and Stop hooks).
+const AGENT_DIR = () => `${appHome()}/data/status-copy/agents`;
+const AGENT_APPS = { claude: { name: "Claude Code", icon: "claude.svg" }, codex: { name: "Codex", icon: "codex.svg" } };
+const tokens = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 
 // One limit window: five segments (20 % each, lit by use); the percent is in the tooltip.
 function limitCell(it, t, ink) {
@@ -126,6 +132,8 @@ export default class WorkspaceStatus extends View {
     };
     tick(cx);
     cx.timer.every(2000, tick);
+    this.agentInfo = {}; // terminal address -> { app, model, effort, ctx, used, size }, live agents only
+    this.watchAgents(cx);
   }
 
   // From the 2 s tick, bar copy only. Unseen window: no fetch. A provider is asked when its lease (askedAt) is
@@ -364,7 +372,62 @@ export default class WorkspaceStatus extends View {
     else notify({ title: "Dictation copied", body: "Paste to insert the text into this field." });
   }
 
+  // Reads the info files of the agents that run now, then each file the helper rewrites. No timer: the
+  // helper writes after each reply. Redraws only when what the bar shows changed.
+  watchAgents(cx) {
+    const gen = this.agentGen = (this.agentGen ?? 0) + 1;
+    const read = async (addr) => {
+      if (!/^[A-Za-z0-9_-]+$/.test(addr)) return;
+      const text = await readTextFile(`${AGENT_DIR()}/${addr}.json`).catch(() => null);
+      let info = null; try { info = text ? JSON.parse(text) : null; } catch {}
+      if (info && AGENT_APPS[info.app]) this.agentInfo[addr] = info; else delete this.agentInfo[addr];
+    };
+    cx.spawn(async (cx) => {
+      await exec("mkdir", ["-p", AGENT_DIR()]).catch(() => null);
+      const shown = () => JSON.stringify(this.agentBlockModel());
+      for (const a of agents()) await read(a.address);
+      let before = null;
+      try {
+        while (this.agentGen === gen) {
+          const now = shown();
+          if (now !== before) { before = now; cx.notify(); }
+          const paths = await watchFolder(AGENT_DIR());
+          if (this.agentGen !== gen) break;
+          const live = new Set(agents().map((a) => a.address));
+          for (const k of Object.keys(this.agentInfo)) if (!live.has(k)) delete this.agentInfo[k];
+          const changed = new Set((paths ?? []).map((p) => p.split("/").pop()).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)));
+          for (const addr of changed) if (live.has(addr)) await read(addr);
+        }
+      } catch { /* no watch: the block keeps what it read */ }
+    });
+  }
+
+  // What the block shows for the focused terminal, or null when it is not an agent with a known model.
+  agentBlockModel() {
+    const f = focused(), addr = f?.shown ?? f?.terminal;
+    const info = addr && agents().some((a) => a.address === addr) ? this.agentInfo?.[addr] : null;
+    if (!info?.model) return null;
+    return { app: info.app, model: info.model, effort: info.effort ?? null, ctx: info.ctx ?? null, used: info.used ?? null, size: info.size ?? null };
+  }
+
+  agentBlock(t) {
+    const m = this.agentBlockModel();
+    if (!m) return null;
+    const app = AGENT_APPS[m.app];
+    const ink = m.ctx >= 90 ? t.blocked : m.ctx >= 75 ? t.ansi3 : t.muted;
+    const used = m.used ?? (m.ctx != null && m.size ? Math.round(m.ctx * m.size / 100) : null);
+    const tip = [`${app.name}: ${m.model}`, m.effort && `Effort: ${m.effort}`,
+      m.ctx != null && `Context: ${m.ctx} %${used != null && m.size ? ` (${tokens(used)} of ${tokens(m.size)})` : ""}`,
+      "Updated after each reply"].filter(Boolean).join("\n");
+    return h_flex().id("agent-model").h(20).px(4).gap(6).items_center().rounded(5).hover((s) => s.bg(t.hover)).tooltip(tip)
+      .child(image(`mods/status-copy/icons/${app.icon}`).size(13).flex_none())
+      .child(div().max_w(180).truncate().child(m.model))
+      .when(Boolean(m.effort), (el) => el.child(div().text_color(t.dim).child(m.effort)))
+      .when(m.ctx != null, (el) => el.child(div().text_color(ink).child(`${Math.round(m.ctx)}%`)));
+  }
+
   async close() {
+    this.agentGen = (this.agentGen ?? 0) + 1;
     await this.voice?.close();
     this.watchGen = (this.watchGen ?? 0) + 1;
     if (this.caff) await stop(this.caff.pid);
@@ -499,11 +562,13 @@ export default class WorkspaceStatus extends View {
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/status-copy/icons/${icon}.svg`).size(13)).child(text);
     const branch = this.branchButton(space, t);
     const limits = this.limitsBlock(t);
+    const agent = this.agentBlock(t);
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(branch), el => el.child(branch))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agent${list.length === 1 ? "" : "s"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
+      .when(Boolean(agent), (el) => el.child(agent))
       .child(div().flex_1())
       .when(Boolean(this.voice?.setup), el => el.child(div().id("dictation-setup").cursor_pointer()
         .tooltip("Click for the setup steps")

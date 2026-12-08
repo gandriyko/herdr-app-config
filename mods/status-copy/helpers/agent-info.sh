@@ -1,0 +1,38 @@
+#!/bin/sh
+# Saves the model, effort and context fill of the agent in this Herdr terminal for status-copy:
+# data/status-copy/agents/$HC_TERMINAL_ID.json = { app, model, effort, ctx (percent), used, size }.
+#   claude: stdin is Claude Code's status line JSON (call it from the statusLine command).
+#   codex:  stdin is a Codex hook payload (SessionStart, UserPromptSubmit, Stop); reads its transcript_path.
+# Outside Herdr (no HC_TERMINAL_ID) it does nothing. It writes only when the answer changed, prints
+# nothing and always exits 0, so it never breaks the status line or the hook.
+[ -n "$HC_TERMINAL_ID" ] || { cat >/dev/null; exit 0; }
+case "$HC_TERMINAL_ID" in *[!A-Za-z0-9_-]*) cat >/dev/null; exit 0;; esac
+dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/status-copy/agents"
+in=$(cat)
+
+case "$1" in
+  claude)
+    out=$(printf '%s' "$in" | jq -c '{app: "claude", model: (.model.display_name // .model.id // null),
+      effort: (.effort.level // null), ctx: (.context_window.used_percentage // null),
+      used: null, size: (.context_window.context_window_size // null)}' 2>/dev/null) ;;
+  codex)
+    t=$(printf '%s' "$in" | jq -r '.transcript_path // empty' 2>/dev/null)
+    [ -f "$t" ] || exit 0
+    # The newest turn_context has model and effort; the newest token_count has the fill and the window.
+    out=$(tail -n 400 "$t" | grep -E '"type":"(turn_context|token_count)"' | jq -cs '
+      (map(select(.type == "turn_context")) | last | .payload) as $c
+      | (map(select(.payload.type? == "token_count" and .payload.info != null)) | last | .payload.info) as $i
+      | ($i.last_token_usage.input_tokens // null) as $u | ($i.model_context_window // null) as $s
+      | {app: "codex", model: ($c.model // null), effort: ($c.effort // null),
+         ctx: (if $u and $s and $s > 0 then ($u * 100 / $s | floor) else null end), used: $u, size: $s}' 2>/dev/null) ;;
+  *) exit 0 ;;
+esac
+[ -n "$out" ] || exit 0
+
+mkdir -p "$dir" 2>/dev/null || exit 0
+f="$dir/$HC_TERMINAL_ID.json"
+[ "$(cat "$f" 2>/dev/null)" = "$out" ] && exit 0
+printf '%s\n' "$out" >"$f.tmp" && mv "$f.tmp" "$f"
+# Files of terminals gone for a week.
+find "$dir" -name '*.json' -mtime +7 -delete 2>/dev/null
+exit 0
