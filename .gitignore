@@ -1,6 +1,8 @@
 *
 !.gitignore
 !README.md
+!docs/
+!docs/**
 !CLAUDE.md
 !AGENTS.local.md
 !programs.json

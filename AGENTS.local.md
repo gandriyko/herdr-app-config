@@ -6,7 +6,7 @@ caching, isolation, MOD.md, `lib/` sync). `mods/README.md` lists them. Every oth
 shipped with Herdr and replaced on start: never edit it.
 
 ## Themes
-When adding or changing themes, follow [Checking a new or changed theme](README.md#checking-a-new-or-changed-theme).
+When adding or changing themes, follow [Checking a new or changed theme](docs/themes.md#checking-a-new-or-changed-theme).
 Check contrast and verify Markdown in the running app in every mod that renders it.
 
 ## Skills

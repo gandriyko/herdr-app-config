@@ -1,0 +1,28 @@
+# Skills
+
+`skills/` holds agent skills for agents running in Herdr. Each one is a folder with a `SKILL.md`
+in the shared [Agent Skills](https://agentskills.io) format, so one copy serves every agent. Each
+agent reads skills from its own folder, so the folders are linked there ([Install, step 4](../README.md#install)). A
+symlink, not a copy, so `git pull` here updates the skill too.
+
+| Agent | Folder it reads | Linked by step 4 |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` | yes |
+| Codex | `~/.agents/skills` (not `~/.codex/skills`) | yes |
+| Copilot CLI | `~/.copilot/skills`, `~/.agents/skills`, `~/.claude/skills` | yes, via the other two |
+| Pi | `~/.pi/agent/skills`, `~/.agents/skills` | yes, via `~/.agents/skills` |
+| Hermes | `~/.hermes/skills` | yes, when `~/.hermes` exists |
+
+- Re-run the loop from [Install, step 4](../README.md#install) after a pull that adds a skill, or after installing Hermes. `ln -sfn` replaces an old link, so running it again is safe.
+- Start a new agent session after linking (Copilot: `/skills reload`; Hermes picks it up without a restart).
+- Check: `ls -l ~/.claude/skills ~/.agents/skills` shows the links; in Claude, `/worktree-setup` autocompletes.
+- Use: ask in words ("split this task into backend and frontend parts") or call the skill by name.
+- Remove: `rm ~/.claude/skills/<name> ~/.agents/skills/<name>` (deletes the links only).
+- Only for one project: link it into `<project>/.claude/skills/` or `<project>/.agents/skills/` instead.
+
+| Skill | What it does |
+| --- | --- |
+| `agent-hc` | How an agent drives Herdr from inside it: start agents and programs with `hc` (per-agent launch commands), send tasks and messages (report address, bare slash commands), wait without polling, read answers, stop them; open, split, focus and close spaces, tabs and panes with `herdr-app`. The base for `worktree-setup` and `agent-orchestration`. Needs `hc`, `herdr-app`. |
+| `task-split` | Splits a task or PR into parts for parallel agents (name, repo, branch, scope, done, the contract between parts) and agrees the split, and the children's permissions, with the user. Plans only. |
+| `worktree-setup` | For the agreed parts, creates git worktrees (next to the repo as `<repo>-<branch>`, branches prefixed with the ticket key) and starts a child agent in each with `hc run`, passing its task and parameters plus the message rules (no progress updates, no question dialogs, a `BLOCKED:` question format, a final report that starts with `DONE`/`FAILED`/`BLOCKED`) and the permissions the user agreed (the user's own by default; permission prompts go to the user), with Claude Code, Codex, Copilot CLI, Pi or Hermes as parent or child. The children show nested under their parent in `agents-board`. Needs `hc`, `git`. |
+| `agent-orchestration` | Leads the running children: they agree with each other directly (the contract owner sends the parent one summary) and escalate through the parent (a conflict between the task and a repo rule always goes to the user; the parent batches questions, up to 4 in one dialog, and merges duplicates across children and tasks), the user talks only to the parent and gets plain status updates; waits for reports and acts on their first word (verifies `DONE`, fixes `FAILED`, answers or escalates `BLOCKED`), at most two fix rounds per problem, chains follow-ups (review after implement), sends slash commands bare (no `<hc from>` wrapper), opens PRs and stops the agents. Needs `hc`, `gh` (for PRs). |
