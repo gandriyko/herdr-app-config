@@ -29,6 +29,7 @@ AI mode (the sparkles button next to the search scope): a separate box takes a q
 - human-history keeps its own index and favorites.
 
 ## Notes
+- With the layout option `auto_title` on (mod auto-title, optional), Resume opens the agent tab unnamed, so the auto-title service names it from the agent's topic; a name given here would count as the user's and stop it. Without the option the tab is named after the session as before.
 - Resume opens the tab in the session's space: the active space when one of its terminals (or its folder) is in the session's repo, else the first local space that is; with none, the active space. One `git rev-parse` per space folder, only on Resume.
 - Resume when the session's folder is gone (a removed worktree): opens it in the main checkout of the active space's repo and says so. For Claude it first copies `~/.claude/projects/*/<id>.jsonl` into that checkout's project dir (Claude finds a session only there); other agents resume by id from any folder.
 - Limit 50 results, 30 messages per page.

@@ -2,7 +2,7 @@ import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
 import * as fs from "fs/promises";
 import { v_flex, h_flex, Scrollbar, Input, Textarea, Popup } from "gpui-base";
-import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, props, openOverlay, closeOverlay, appHome, notify, window } from "herdr";
+import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, props, openOverlay, closeOverlay, appHome, notify, window, layoutOptions } from "herdr";
 import { Buffer } from "buffer";
 import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUrl } from "./pr-badges.js";
 
@@ -921,10 +921,15 @@ export default class Jira extends View {
         for (const s of spaces()) if ((s.machine ?? null) === (st.on ?? null)) for (const tb of s.tabs ?? []) tabSpace.set(tb.id, s);
         const shown = [...new Set(tabSpace.values())].find((s) => s.folder === folder)
           ?? tabSpace.get(panes().find((p) => p.cwd === folder && tabSpace.has(p.tab))?.tab);
-        if (shown) { run("space.select", { id: shown.id }); run("tab.new", { ...launch, folder }); }
+        // Layout option `auto_title` (mod auto-title, optional): its service names the tab from the agent's
+        // topic, and a name given here would read to it as the user's, so the tab stays unnamed.
+        const autoTitle = layoutOptions()?.auto_title === true;
+        const { name: _tabName, ...unnamed } = launch;
+        const tabLaunch = autoTitle ? unnamed : launch;
+        if (shown) { run("space.select", { id: shown.id }); run("tab.new", { ...tabLaunch, folder }); }
         // `name` names the space only; `tab` names its first tab (else it is called "1").
-        else if (st.mode === "worktree" && g) run("space.new", { ...launch, tab: name, folder, machine: st.on ?? "" });
-        else run("tab.new", { ...launch, ...(folder ? { folder } : {}) });
+        else if (st.mode === "worktree" && g) run("space.new", { ...launch, ...(autoTitle ? {} : { tab: name }), folder, machine: st.on ?? "" });
+        else run("tab.new", { ...tabLaunch, ...(folder ? { folder } : {}) });
         closeOverlay(props().overlay);
       } catch (e) { fail(String(e.message ?? e)); }
     });

@@ -1,7 +1,7 @@
 import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView, Input } from "gpui-base";
-import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared, window, setShared } from "herdr";
+import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared, window, setShared, layoutOptions } from "herdr";
 import { modelFor, runModel, describe, USE, PROJECT } from "./ai.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
 
@@ -139,7 +139,9 @@ async function resume(s) {
     folder = moved;
   }
   // Named after the session: an unnamed tab shows its number until the agent sets a terminal title, if ever.
-  const name = tabName(s.title);
+  // With the layout option `auto_title` (mod auto-title, optional) its service names the tab instead, and a
+  // name given here would read to it as the user's, so the tab stays unnamed.
+  const name = layoutOptions()?.auto_title === true ? "" : tabName(s.title);
   const space = await spaceFor(s);
   run("tab.new", { argv, ...(name ? { name } : {}), ...(folder ? { folder } : {}), ...(space ? { space } : {}) });
   // Opened as a dialog (e.g. the jira mod's "Find in history"): the new tab is what the user wanted, so get out of its way.

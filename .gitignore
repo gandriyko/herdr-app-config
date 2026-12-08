@@ -24,6 +24,8 @@
 !scripts/**
 !mods/
 !mods/AGENTS.md
+!mods/auto-title/
+!mods/auto-title/**
 !mods/branch-picker/
 !mods/branch-picker/**
 !mods/effort-picker/

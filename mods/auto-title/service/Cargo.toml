@@ -1,0 +1,21 @@
+[package]
+name = "herdr-auto-title"
+version = "0.1.2"
+edition = "2024"
+description = "Names Herdr desktop tabs from what they are doing: agent topic, editor file, git branch, folder."
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "herdr-auto-title"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

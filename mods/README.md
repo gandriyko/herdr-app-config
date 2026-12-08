@@ -20,6 +20,7 @@ when one of them is absent.
 | --- | --- |
 | [agents-board](agents-board/MOD.md) | Kanban of agents (Needs you, Working, Done) opened with ⌘⇧A, with PR and checks pills, space/PR filters, search, sub-agent trees under their parent, a click goes to the agent, a reply button shows its last question or reply. |
 | [agents-copy](agents-copy/MOD.md) | Sidebar agent list (clone of agents) with PR and checks chips, a space/PR filter and repeat reminders for agents still waiting. |
+| [auto-title](auto-title/MOD.md) | Names tabs from what they are doing (agent topic, editor file, git branch, folder) via a Rust launchd service, switched in Settings > Look (off by default). |
 | [branch-picker](branch-picker/MOD.md) | Overlay that lists local git branches in a tree and checks one out |
 | [changes-copy](changes-copy/MOD.md) | Changes panel (clone of changes) with list/tree views, side-by-side diff tab and AI commit messages |
 | [effort-picker](effort-picker/MOD.md) | Set the active Codex or Claude Code session's reasoning effort with ⌘⇧E, arrow keys and Enter, or 1–5 |

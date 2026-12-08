@@ -6,6 +6,12 @@
   },
   "type": "row",
   "options": {
+    "auto_title": {
+      "kind": "switch",
+      "label": "Auto Title",
+      "description": "Name tabs from what they are doing: agent topic, editor file, git branch, folder. While on, a background service (launchd) runs at login.",
+      "default": false
+    },
     "space_marks": {
       "kind": "choice",
       "label": "Space marks",
@@ -205,14 +211,34 @@
           "gap": 8
         },
         {
-          "id": "status",
-          "type": "block",
-          "content": {
-            "mod": "status-copy"
-          },
+          "id": "status-row",
+          "type": "row",
+          "resizable": false,
           "size": {
             "px": 28
-          }
+          },
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "status-copy"
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "auto-title",
+              "type": "block",
+              "content": {
+                "mod": "auto-title"
+              },
+              "size": {
+                "px": 0
+              }
+            }
+          ]
         }
       ],
       "resizable": false
