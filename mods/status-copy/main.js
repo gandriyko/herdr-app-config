@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, HoverCard } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, readTextFile, focused, nextCommand, notify, appHome } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, readTextFile, focused, nextCommand, notify, appHome, terminals } from "herdr";
 
 import { Voice } from "./voice.js";
 import { formatShortcut } from "./shortcut.js";
@@ -62,8 +62,14 @@ const PICKER = { width: 460, height: 560 };
 const REFS = /(^|\/)(HEAD|packed-refs)$|\/refs\/(heads|remotes)\//;
 
 // The focused agent's model, effort and context fill: one small JSON per terminal, written by
-// helpers/agent-info.sh (Claude Code's status line, Codex's UserPromptSubmit and Stop hooks).
+// helpers/agent-info.sh from Claude Code and Codex hooks (SessionStart, UserPromptSubmit, Stop).
 const AGENT_DIR = () => `${appHome()}/data/status-copy/agents`;
+const AGENT_GRACE_MS = 120000; // how long a file of a terminal that runs no agent yet stays read
+// Terminals that run Claude Code or Codex. agents() lists a terminal only once its program reports a
+// status (the first prompt), but the SessionStart hook writes the file at start; terminals() names the
+// running program (program.key "claude" or "codex") from the start.
+const agentTerminals = () => new Set([...agents().map((a) => a.address),
+  ...terminals().filter((t) => AGENT_APPS[t.program?.key]).map((t) => t.address)]);
 const AGENT_APPS = { claude: { name: "Claude Code", icon: "claude.svg" }, codex: { name: "Codex", icon: "codex.svg" } };
 const tokens = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 
@@ -132,7 +138,8 @@ export default class WorkspaceStatus extends View {
     };
     tick(cx);
     cx.timer.every(2000, tick);
-    this.agentInfo = {}; // terminal address -> { app, model, effort, ctx, used, size }, live agents only
+    this.agentInfo = {}; // terminal address -> { app, model, effort, ctx, used, size }, live agents and fresh files
+    this.agentSeen = {}; // terminal address -> ms of its last read, so a file written before the agent is live stays
     this.watchAgents(cx);
   }
 
@@ -380,12 +387,31 @@ export default class WorkspaceStatus extends View {
       if (!/^[A-Za-z0-9_-]+$/.test(addr)) return;
       const text = await readTextFile(`${AGENT_DIR()}/${addr}.json`).catch(() => null);
       let info = null; try { info = text ? JSON.parse(text) : null; } catch {}
-      if (info && AGENT_APPS[info.app]) this.agentInfo[addr] = info; else delete this.agentInfo[addr];
+      if (info && AGENT_APPS[info.app]) { this.agentInfo[addr] = info; this.agentSeen[addr] = Date.now(); }
+      else { delete this.agentInfo[addr]; delete this.agentSeen[addr]; }
+    };
+    // terminals() is still empty in init(), so render() asks once per terminal for a file it lacks.
+    const tried = new Set();
+    this.agentReadOnce = (addr) => {
+      if (tried.has(addr) || this.agentGen !== gen) return;
+      tried.add(addr);
+      cx.spawn(async (cx) => {
+        const before = JSON.stringify(this.agentBlockModel());
+        await read(addr);
+        // Codex runs its SessionStart hook only with the first prompt (measured), so before it no file
+        // exists: the helper with an empty payload writes model and effort from ~/.codex/config.toml.
+        if (!this.agentInfo[addr] && terminals().some((x) => x.address === addr && x.program?.key === "codex")) {
+          await exec("sh", ["-c", 'printf "{}" | HERDR_APP_HOME="$1" HC_TERMINAL_ID="$2" sh "$1/mods/status-copy/helpers/agent-info.sh" codex',
+            "sh", appHome(), addr], { timeout: 5000 }).catch(() => null);
+          await read(addr);
+        }
+        if (this.agentGen === gen && JSON.stringify(this.agentBlockModel()) !== before) cx.notify();
+      });
     };
     cx.spawn(async (cx) => {
       await exec("mkdir", ["-p", AGENT_DIR()]).catch(() => null);
       const shown = () => JSON.stringify(this.agentBlockModel());
-      for (const a of agents()) await read(a.address);
+      for (const addr of agentTerminals()) await read(addr);
       let before = null;
       try {
         while (this.agentGen === gen) {
@@ -393,10 +419,15 @@ export default class WorkspaceStatus extends View {
           if (now !== before) { before = now; cx.notify(); }
           const paths = await watchFolder(AGENT_DIR());
           if (this.agentGen !== gen) break;
-          const live = new Set(agents().map((a) => a.address));
-          for (const k of Object.keys(this.agentInfo)) if (!live.has(k)) delete this.agentInfo[k];
+          const live = agentTerminals();
+          // A hook may write just before Herdr names the terminal's program: keep a file of a terminal
+          // that runs no agent yet for AGENT_GRACE_MS; render() reruns when terminals change.
+          const ms = Date.now();
+          for (const k of Object.keys(this.agentInfo)) {
+            if (!live.has(k) && ms - (this.agentSeen[k] ?? 0) > AGENT_GRACE_MS) { delete this.agentInfo[k]; delete this.agentSeen[k]; }
+          }
           const changed = new Set((paths ?? []).map((p) => p.split("/").pop()).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)));
-          for (const addr of changed) if (live.has(addr)) await read(addr);
+          for (const addr of changed) await read(addr);
         }
       } catch { /* no watch: the block keeps what it read */ }
     });
@@ -405,12 +436,15 @@ export default class WorkspaceStatus extends View {
   // What the block shows for the focused terminal, or null when it is not an agent with a known model.
   agentBlockModel() {
     const f = focused(), addr = f?.shown ?? f?.terminal;
-    const info = addr && agents().some((a) => a.address === addr) ? this.agentInfo?.[addr] : null;
+    const info = addr && this.agentInfo?.[addr] && (agents().some((a) => a.address === addr) ||
+      terminals().some((x) => x.address === addr && AGENT_APPS[x.program?.key])) ? this.agentInfo[addr] : null;
     if (!info?.model) return null;
     return { app: info.app, model: info.model, effort: info.effort ?? null, ctx: info.ctx ?? null, used: info.used ?? null, size: info.size ?? null };
   }
 
   agentBlock(t) {
+    const f = focused(), addr = f?.shown ?? f?.terminal;
+    if (addr && !this.agentInfo?.[addr]) this.agentReadOnce?.(addr);
     const m = this.agentBlockModel();
     if (!m) return null;
     const app = AGENT_APPS[m.app];

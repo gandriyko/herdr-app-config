@@ -45,6 +45,7 @@ Hooks get the session's transcript. Put this in `~/.codex/hooks.json` (merge it 
 }
 ```
 
-Start Codex, run `/hooks` and trust both hooks; the block shows after its next reply. Optional: drop
+Start Codex, run `/hooks` and trust both hooks. Codex runs hooks only from the first prompt, so before it
+status-copy shows `model` and `model_reasoning_effort` of `~/.codex/config.toml`; the context fill shows after the first reply. Optional: drop
 `model-with-reasoning` and `used-tokens` from `status_line` in `~/.codex/config.toml` (that hides them outside
 Herdr too).
