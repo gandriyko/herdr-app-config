@@ -5,13 +5,13 @@ source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/changes-cop
 install: copy the folder mods/changes-copy into ~/.config/herdr-app/mods/changes-copy
 place: none
 needs: [git, claude CLI or codex CLI or local OpenAI-compatible server (http://localhost:11434/v1 default), sh]
-shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.diff.request, branch.switched, changes-copy.nav]
+shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.diff.request, branch.switched, changes-copy.nav, changes-copy.changed]
 reads_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.commit.gen (legacy migration), unprefixed legacy ai.* keys (migration)]
 commands: [changes-copy.paste-dictation, tab.new/tab.select/tab.rename, mod wb-diff (tab), mod wb-ai (window/dialog overlays)]
 ---
 
 ## What it does
-Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or tree, commits/pushes, and opens a clicked file in a diff tab (`wb-diff`), sending the whole listed set (first 300 files, in the list or tree order) so the tab scrolls through all of them. It generates commit messages and reviews through a configurable model (Claude CLI, Codex CLI or a local OpenAI-compatible server) with per-project settings edited in `wb-ai`.
+Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or tree, stages/unstages files, commits/pushes, and opens a clicked file in a diff tab (`wb-diff`), sending the whole listed set (first 300 files, in the list or tree order) so the tab scrolls through all of them. It generates commit messages and reviews through a configurable model (Claude CLI, Codex CLI or a local OpenAI-compatible server) with per-project settings edited in `wb-ai`.
 
 ## Files
 - main.js: panel UI, git calls, watching, commit/push, diff tab opening.
@@ -26,7 +26,9 @@ Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or
 ## Notes
 - Timers: refresh every 60 s while the folder watch is live (every 10 s for a remote repo or a dead watch), 2 s context check; the watch ignores caches and build noise (`node_modules`, `.venv`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.DS_Store`, `*.pyc`, …); `watchFolder` with a generation flag; git calls time out at 180 s, AI runs at 600 s.
 - Branch scope compares against the merge-base with the base branch: by default origin/HEAD, main or master. A click on the active branch button opens a picker of `main`, `master`, `release`, `release-beta`, `production`, `production-beta`, showing only those the repo has (`origin/<name>` preferred over the local branch, one `git for-each-ref` call), plus a field for any other branch (Enter; a missing one shows "no branch X" and the default is used).
-- Each file row of the uncommitted list, and each folder row in the tree, has a Discard button. It always opens a confirmation dialog (a dialog copy of this mod, `props.discard`) listing the files; the folder one covers every listed file under it, subfolders included. Confirmed: `git restore --source=HEAD --staged --worktree -- <tracked paths>` (a staged new file is removed, a conflict takes HEAD's side) and `git clean -f -- <untracked paths>`, with exactly the paths the list showed. Hidden in branch scope and before the first commit.
+- Right-click on a file row of the uncommitted list, or on a folder row in the tree, opens a menu (a popup copy of this mod, `props.rowMenu`). Stage (`git add -- <paths>`) shows for files with worktree changes or untracked; Unstage (`git restore --staged -- <paths>`, `git rm --cached` before the first commit) for files with staged changes, not conflicts. The menu runs git itself and sets `changes-copy.changed` (`{ ts }`), which the panel's 2 s tick reads to refresh (a remote repo has no folder watch). A staged file shows a check (faint when partly staged).
+- Commit takes only the staged files when any are staged; with nothing staged it runs `git add -A` first. Generate then describes the staged diff (`git diff --cached`).
+- The menu's Discard item always opens a confirmation dialog (a dialog copy of this mod, `props.discard`) listing the files; the folder one covers every listed file under it, subfolders included. Confirmed: `git restore --source=HEAD --staged --worktree -- <tracked paths>` (a staged new file is removed, a conflict takes HEAD's side) and `git clean -f -- <untracked paths>`, with exactly the paths the list showed. Hidden in branch scope and before the first commit.
 - Generate sends the diff (first 60000 chars), `git status --short --branch` and the repo's own commit rules: the tracked agent docs that mention commit messages most (`CLAUDE.md`, `AGENTS.md`, `.claude/**/*.md`, `.github/**/*.md`, `.cursor/**`), then `CLAUDE.md`; at most 4 files, 8000 chars each. They take precedence over the `wb-ai` template.
 - Depends on mods `wb-diff` and `wb-ai` being installed for diff tab and AI settings.
 - `wb.diff.request` (read by wb-diff) and `branch.switched` (read by status-copy) are documented contracts; optional where read.

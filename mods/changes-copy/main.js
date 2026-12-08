@@ -1,7 +1,7 @@
 import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, Scrollbar, Input } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window, notify } from "herdr";
 import { migrate, models, modelFor, settingsFor, setUse, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
 
 // The repo's own rules for commit messages, as "### path\n<text>" blocks: tracked agent docs (CLAUDE.md, AGENTS.md,
@@ -82,6 +82,8 @@ export default class Changes extends View {
     if (props()?.menu) return;
     // The Discard confirmation (a dialog copy of this mod): runs the discard itself; the panel's folder watch refreshes it.
     if (props()?.discard) { this.discarding = false; this.discardError = null; return; }
+    // A row's right-click menu (a popup copy of this mod): Stage / Unstage run here, Discard opens the confirmation.
+    if (props()?.rowMenu) { this.staging = false; return; }
     this.files = []; this.view = "list"; this.scope = "head"; this.collapsed = new Set();
     try { if (localStorage.getItem("view") === "tree") this.view = "tree"; if (localStorage.getItem("scope") === "base") this.scope = "base"; } catch {}
     // The chosen base per repo root; none = the default (origin/HEAD, main, master).
@@ -111,14 +113,17 @@ export default class Changes extends View {
     // While the folder watch is live it sees every change: then the poll is only a 60 s safety net (refs moved in a
     // worktree's common dir, a missed event). Remote repos (no watch) or a dead watch: every 10 s.
     // Nothing runs git by itself while the window is not focused (auto()): the 2 s tick below catches up after.
-    this.ticks = 0; this.quietUntil = 0;
+    this.ticks = 0; this.quietUntil = 0; this.seenChange = shared("changes-copy.changed")?.ts ?? 0;
     cx.timer.every(10000, (cx) => { if (this.on || !this.watched || ++this.ticks >= 6) { this.ticks = 0; this.auto(cx); } });
     // Focus moved to another folder or repo: refresh for it. From a timer, not render(): a task spawned
     // with render's cx never runs, and refresh() had already set `loading`, freezing the panel for good.
     // Every tick copies spaces/panes from the host: 2 s, not 500 ms.
     cx.timer.every(2000, (cx) => {
       if (window()?.active === false) return;
+      // A menu or dialog copy staged, unstaged or discarded files (a remote repo has no folder watch).
+      const changed = shared("changes-copy.changed")?.ts ?? 0;
       if (this.key() !== this.context) this.refresh(cx);
+      else if (changed > (this.seenChange ?? 0)) { this.seenChange = changed; this.refresh(cx); }
       else if (this.behindDisk) this.auto(cx);
     });
   }
@@ -226,7 +231,9 @@ export default class Changes extends View {
           const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
           const s = conflict ? "U" : xy.includes("D") ? "D" : fresh || xy.includes("A") ? "A" : "M";
           const stat = stats[path] ?? { add: 0, del: 0 };
-          files.push({ path, status: s, fresh, ...stat });
+          // staged: the index holds a change; unstaged: the worktree has more (or the file is untracked). Not in branch scope.
+          const staged = !base && !fresh && xy[0] !== " ", unstaged = !base && (fresh || xy[1] !== " ");
+          files.push({ path, status: s, fresh, staged, unstaged, ...stat });
         }
         if (stale()) return;
         this.root = root; this.on = on; this.upstream = upstream; this.pushNew = pushNew; this.ahead = ahead; this.behind = behind; this.hasHead = head.code === 0; this.against = against; this.base = base; this.bases = bases; this.baseMissing = baseMissing; this.files = files; this.limited = entries.length > 1000; this.error = null;
@@ -337,19 +344,61 @@ export default class Changes extends View {
       .child(svg(`mods/changes-copy/icons/chevron-${r.open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim))
       .child(svg("mods/changes-copy/icons/folder.svg").size(14).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(r.label))
-      .child(div().text_size(10).text_color(t.dim).child(String(r.count)))
-      .when(this.canDiscard() && this.hasHead, (e) => e.child(this.discardButton(`discard-dir-${r.path}`, `Discard all changes in ${r.path}/ and its subfolders`, () => this.askDiscard(r.path, true), t)));
+      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); this.rowMenu(r.path, true, e.position); })
+      .child(div().text_size(10).text_color(t.dim).child(String(r.count)));
   }
 
   // Discard is offered only in the uncommitted list (in branch scope a row may hold committed work), and not mid-action.
   canDiscard() { return Boolean(this.root && !this.base && !this.busy && !this.loading); }
 
-  // The row's Discard button (a file or a folder); its click opens the confirmation, not the row's own action.
-  discardButton(id, tip, act, t) {
-    return div().id(id).flex_none().size(20).flex().items_center().justify_center().rounded(4).cursor_pointer()
-      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.ansi1)).tooltip(tip)
-      .on_click((_e, cx) => { cx.stop_propagation(); act(); })
-      .child(svg("mods/changes-copy/icons/discard.svg").size(12));
+  // A row's right-click menu at the press (window position): Discard for a file, or a folder with everything under it.
+  // Stage: files with worktree changes (untracked too); Unstage: files with staged ones (not a conflict, which
+  // staging resolves); Discard: before the first commit only untracked files.
+  rowMenu(path, isDir, at) {
+    if (!this.canDiscard() || this.context !== this.key()) return;
+    const files = this.files.filter((f) => isDir ? f.path.startsWith(path + "/") : f.path === path);
+    const stage = files.filter((f) => f.unstaged).map((f) => f.path), unstage = files.filter((f) => f.staged && f.status !== "U").map((f) => f.path);
+    const discard = (isDir || files[0]?.fresh || this.hasHead) && (!isDir || this.hasHead) ? this.discardProps(path, isDir) : null;
+    const where = isDir ? " Folder" : "";
+    const items = [
+      stage.length && { id: "stage", label: `Stage${where}`, icon: "plus", paths: stage },
+      unstage.length && { id: "unstage", label: `Unstage${where}`, icon: "minus", paths: unstage },
+      discard && { id: "discard", label: isDir ? "Discard Changes in Folder…" : discard.fresh.length ? "Delete Untracked File…" : "Discard Changes…", icon: "discard", danger: true, sep: Boolean(stage.length || unstage.length), discard },
+    ].filter(Boolean);
+    if (!items.length) return;
+    const height = 12 + items.length * 30 + items.filter((i) => i.sep).length * 9;
+    openOverlay({ mod: "changes-copy", kind: "popup", width: 240, height, at, props: { rowMenu: { root: this.root, on: this.on ?? null, hasHead: this.hasHead, items } } });
+  }
+
+  rowMenuView() {
+    const t = theme(), menu = props().rowMenu;
+    return v_flex().p(6).w_full().bg(t.raised).text_color(t.foreground)
+      .children(menu.items.flatMap((i) => [
+        i.sep ? div().h(1).my(4).bg(t.border) : null,
+        h_flex().id(`row-${i.id}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+          .text_size(12.5).text_color(i.danger ? t.ansi1 : t.foreground).hover((s) => s.bg(t.hover))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => this.chooseRow(i, cx))
+          .child(svg(`mods/changes-copy/icons/${i.icon}.svg`).size(13).text_color(i.danger ? t.ansi1 : t.muted)).child(i.label),
+      ].filter(Boolean)));
+  }
+
+  // In the menu: Stage is `git add`, Unstage is `git restore --staged` (`git rm --cached` before the first commit).
+  // The menu closes after git returns (a closed view's task never finishes); a failure posts a notification.
+  chooseRow(item, cx) {
+    const menu = props().rowMenu;
+    if (item.discard) { closeOverlay(props()?.overlay); this.openDiscard(item.discard); return; }
+    if (this.staging) return;
+    this.staging = true;
+    const args = item.id === "stage" ? ["add", "--", ...item.paths] : menu.hasHead ? ["restore", "--staged", "--", ...item.paths] : ["rm", "--cached", "-q", "--", ...item.paths];
+    cx.spawn(async () => {
+      try {
+        const r = await exec("git", args, { cwd: menu.root, on: menu.on, timeout: 30000 });
+        if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop());
+      } catch (e) { notify({ title: `${item.label} failed`, body: String(e.message ?? e), level: "error" }); }
+      setShared("changes-copy.changed", { ts: Date.now() });
+      closeOverlay(props()?.overlay);
+    });
   }
 
   // Where row i's text starts, in px from the row's left edge (see diffRow / fileRow).
@@ -394,6 +443,8 @@ export default class Changes extends View {
   generate(cx) {
     if (!this.root || this.generating || this.busy || this.loading || this.context !== this.key()) return;
     const root = this.root, on = this.on, context = this.context, hasHead = this.hasHead, against = this.against;
+    // Something staged (uncommitted list): the message describes what Commit takes, the staged diff.
+    const staged = !this.base && this.files.some((f) => f.staged);
     this.generating = true; this.note = null; cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -402,7 +453,7 @@ export default class Changes extends View {
         const git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
         const [st, df] = await Promise.all([
           git(["status", "--short", "--branch"]), // the "## branch" line: rules often take the ticket key from it
-          git(["diff", ...(hasHead ? [against ?? "HEAD"] : []), "--no-color"]),
+          git(staged ? ["diff", "--cached", "--no-color"] : ["diff", ...(hasHead ? [against ?? "HEAD"] : []), "--no-color"]),
         ]);
         const fresh = (st.stdout || "").split("\n").filter((l) => l.startsWith("?? ")).map((l) => l.slice(3)).slice(0, 20);
         let text = `Git status:\n${st.stdout}\n\nDiff:\n${(df.stdout || "").slice(0, 60000)}`;
@@ -488,10 +539,12 @@ export default class Changes extends View {
   commit(cx) {
     if (!this.message.trim() || !this.root || this.busy || this.loading || this.context !== this.key()) return;
     const root = this.root, on = this.on, context = this.context, message = this.message.trim();
+    // Something staged: commit only that; nothing staged: everything (git add -A first).
+    const staged = this.files.some((f) => f.staged);
     this.busy = true; this.note = null;
     cx.spawn(async (cx) => {
       try {
-        for (const args of [["add", "-A"], ["commit", "-m", message]]) {
+        for (const args of [...(staged ? [] : [["add", "-A"]]), ["commit", "-m", message]]) {
           const r = await exec("git", args, { cwd: root, on });
           if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
         }
@@ -503,14 +556,18 @@ export default class Changes extends View {
   }
 
   // Discard a file, or a folder with everything under it: always asked first, in a dialog listing what goes.
-  // The dialog gets the exact files shown here, so it touches nothing the list didn't show.
-  askDiscard(path, isDir) {
-    if (!this.root || this.busy || this.loading || this.context !== this.key()) return;
+  // The dialog gets the exact files shown here, so it touches nothing the list didn't show. Right-click on a row
+  // (rowMenu) only in the uncommitted list (in branch scope a row may hold committed work), not before the first commit.
+  discardProps(path, isDir) {
+    if (!this.root || this.busy || this.loading || this.context !== this.key()) return null;
     const files = this.files.filter((f) => isDir ? f.path.startsWith(path + "/") : f.path === path);
-    if (!files.length) return;
+    if (!files.length) return null;
     const tracked = files.filter((f) => !f.fresh).map((f) => f.path), fresh = files.filter((f) => f.fresh).map((f) => f.path);
-    openOverlay({ mod: "changes-copy", kind: "dialog", width: 480, height: 190 + Math.min(files.length, 8) * 20,
-      props: { discard: { root: this.root, on: this.on ?? null, label: isDir ? `${path}/` : path, tracked, fresh } } });
+    return { root: this.root, on: this.on ?? null, label: isDir ? `${path}/` : path, tracked, fresh };
+  }
+
+  openDiscard(discard) {
+    openOverlay({ mod: "changes-copy", kind: "dialog", width: 480, height: 190 + Math.min(discard.tracked.length + discard.fresh.length, 8) * 20, props: { discard } });
   }
 
   // In the dialog: tracked files go back to HEAD in index and worktree (a staged new file is removed, a conflict takes
@@ -524,6 +581,7 @@ export default class Changes extends View {
         const git = async (args) => { const r = await exec("git", args, { cwd: d.root, on: d.on, timeout: 60000 }); if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop()); };
         if (d.tracked.length) await git(["restore", "--source=HEAD", "--staged", "--worktree", "--", ...d.tracked]);
         if (d.fresh.length) await git(["clean", "-f", "--", ...d.fresh]);
+        setShared("changes-copy.changed", { ts: Date.now() });
         closeOverlay(props()?.overlay);
       } catch (e) { this.discardError = `Discard failed: ${e.message ?? e}`; }
       this.discarding = false; cx.notify();
@@ -552,6 +610,7 @@ export default class Changes extends View {
   render(cx) {
     if (props()?.menu) return this.menuView();
     if (props()?.discard) return this.discardView();
+    if (props()?.rowMenu) return this.rowMenuView();
     if (this.loading) this.drewLoading = true;
     const t = theme(), add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const rows = this.listRows(), tree = this.view === "tree";
@@ -560,7 +619,6 @@ export default class Changes extends View {
     const pullEnabled = Boolean(this.root && this.hasHead && this.upstream && !this.pulling && !this.pushing && !this.busy && !this.loading);
     const genEnabled = Boolean(this.root && !this.generating && !this.busy && !this.loading && this.context === this.key());
     const noBase = this.scope === "base" && Boolean(this.root) && !this.base && !this.loading;
-    const canDiscard = this.canDiscard();
     return v_flex().id("changes").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
@@ -608,14 +666,16 @@ export default class Changes extends View {
         if (r.dir) return this.dirRow(r, t);
         const f = r.file, parts = tree ? [] : f.path.split("/"), name = tree ? r.name : parts.pop();
         return h_flex().id(`change-${f.path}`).h(ITEM).flex_none().px(8).pl(tree ? 8 + r.depth * INDENT + CHEVRON : 8).gap(GAP).items_center().rounded(RADIUS).cursor_pointer().when(this.open === f.path, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pick(f.path, cx))
+          .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); this.rowMenu(f.path, false, e.position); })
           // The file icon (as in Files) wears the status color instead of a separate A/M/D/U letter; its name is the tooltip.
           // In the tree it sits under the folders' icons.
           .child(div().id(`status-${f.path}`).flex_none().tooltip(STATUS[f.status] ?? f.status)
             .child(svg("mods/changes-copy/icons/file.svg").size(14).text_color(t[STATUS_COLOR[f.status] ?? "ansi4"])))
           .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name)))
-          .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)))
-          // Discard: only in the uncommitted list (in branch scope a row may hold committed work), not before the first commit.
-          .when(canDiscard && (f.fresh || this.hasHead), (e) => e.child(this.discardButton(`discard-${f.path}`, f.fresh ? "Discard: delete this untracked file" : "Discard this file's changes (back to HEAD)", () => this.askDiscard(f.path, false), t)));
+          // Staged: a check (faint when the worktree has more changes on top).
+          .when(f.staged, (e) => e.child(div().id(`staged-${f.path}`).flex_none().tooltip(f.unstaged ? "Partly staged" : "Staged")
+            .child(svg("mods/changes-copy/icons/check.svg").size(12).text_color(t.accent).when(f.unstaged, (s) => s.opacity(0.5)))))
+          .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
       })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? (this.base ? `No changes since ${this.base}` : "No uncommitted changes") : "No folder")))))
         .child(Scrollbar.vertical("changes-list").absolute().inset_0()))
       .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
@@ -648,6 +708,6 @@ export default class Changes extends View {
               .on_click((_e, cx) => { if (pushEnabled) this.push(cx); })
               .child(this.pushing ? svg("mods/changes-copy/icons/spinner.svg").size(12).spin(900) : div())
               .child(`Push${this.ahead > 0 ? ` ↑${this.ahead}` : ""}`)))
-          .child(div().id("commit").h(30).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit"))));
+          .child(div().id("commit").h(30).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).tooltip(this.files.some((f) => f.staged) ? "Commit the staged files" : "Commit all changes (git add -A)").on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit"))));
   }
 }
