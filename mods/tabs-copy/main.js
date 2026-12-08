@@ -103,7 +103,7 @@ export default class Tabs extends View {
     if (this.measuring) { this.measureAgain = true; return; }
     this.measuring = cx.timer.after(30, cx => {
       this.measuring = null;
-      const next = this.hidden(), key = e => `${e.left}|${e.right}|${e.clearLeft}|${e.clearRight}`;
+      const next = this.hidden(), key = e => `${e.left}|${e.right}|${e.clearLeft}|${e.clearRight}|${e.view}`;
       if (key(next) !== key(this.edges)) { this.edges = next; cx.notify(); }
       if (this.measureAgain) { this.measureAgain = false; this.measure(cx); }
     });
@@ -111,12 +111,13 @@ export default class Tabs extends View {
 
   // Tabs at least partly scrolled out of view on each side, nearest first. clearLeft/clearRight:
   // the active tab reaches into that side's fade, so the fade is left out there (its close X stays
-  // visible and clickable; the count still shows the tabs beyond it).
+  // visible and clickable; the count still shows the tabs beyond it). view: the strip's visible width,
+  // the most the active tab may take.
   hidden() {
-    const off = this.scroll.offset().x, view = this.scroll.viewport_size().width;
+    const off = this.scroll.offset().x, view = Math.floor(this.scroll.viewport_size().width);
     const left = [], right = [];
     let clearLeft = false, clearRight = false;
-    if (view <= 0) return { left, right, clearLeft, clearRight };
+    if (view <= 0) return { left, right, clearLeft, clearRight, view: this.edges.view };
     let x = 0;
     for (const { id, active } of this.shown) {
       const w = this.widths.get(id);
@@ -126,7 +127,7 @@ export default class Tabs extends View {
       if (active) { clearLeft = x < off + FADE; clearRight = x + w > off + view - FADE; }
       x += w + TAB_GAP;
     }
-    return { left, right, clearLeft, clearRight };
+    return { left, right, clearLeft, clearRight, view };
   }
 
   renderMenu(t) {
@@ -201,12 +202,41 @@ export default class Tabs extends View {
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
     const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", stop).on_click(action).child(label);
+    const button = (id, label, tip, action, size = 26) => div().id(id).size(size).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .accessibility_label(tip).tooltip(tip).on_mouse_down("left", stop).on_click(action).child(label);
     const allPanes = panes();
+    const root = layout(), sidebar = find(root, "sidebar"), w = window();
+    // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
+    const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
+      ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
+      : 10;
+    const panel = find(root, "panel"), body = find(root, "panel-body");
+    const panels = panelsOf(root), enabled = panels.map(([id]) => id);
+    this.syncPanel(space, panel, body, enabled);
+    // Compact mode (as in sheet-tabs): a narrow row keeps room for the active tab first. Panel buttons
+    // lose their labels, then hide (their key commands still work); a still narrower row squeezes the
+    // active tab (no status, no close button; the name is in its tooltip) and shrinks the paddings.
+    const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
+    const compact = rowWidth - lightsPadding - 10 - (w?.buttons ? 3 * 26 + 9 : 0) - 26 < 90;
+    const captionSize = compact ? 20 : 26, right = compact ? 4 : 10;
+    const captions = w?.buttons ? 3 * captionSize + 9 : 0;
+    const tabRoom = rowWidth - lightsPadding - right - captions - 26 - 6;
+    // Estimates: 12 px label ~7 px a character; an icon-only button is 30 px; a gap is 3 px.
+    const labelWidths = panels.reduce((sum, [id, label]) => sum + (ICONS.has(id) ? 35 : 16) + 7 * label.length + 3, 0);
+    const iconWidths = panels.reduce((sum, [id, label]) => sum + (ICONS.has(id) ? 30 : 16 + 7 * label.length) + 3, 0);
+    const panelLabels = tabRoom >= 110 + labelWidths;
+    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
+    const tabWidth = tabRoom - (panelLabels ? labelWidths : panelIcons ? iconWidths : 0);
+    const strip = this.edges.view ?? Infinity; // measured after layout, beside the hidden counts
+    const narrowTab = Math.min(tabWidth, strip) < 145;
     const item = (c, i) => {
       const { program, name } = tabName(c, allPanes);
-      return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
+      const squeeze = c.active && narrowTab;
+      return h_flex().id(`tab-${c.id}`).h(29).px(squeeze ? 4 : 10).gap(squeeze ? 4 : 7).rounded(7).items_center().flex_none().text_size(12.8)
+        // The active tab never outgrows the strip, so its close button stays on screen.
+        .when(c.active && Number.isFinite(Math.min(tabWidth, strip)), el => el.max_w(Math.max(40, Math.min(tabWidth, strip))))
+        // The name truncates at 170 px: a long one (or a squeezed tab) shows it whole on hover.
+        .when(squeeze || name.length > 24, el => el.tooltip(name))
         .on_size_change((size, cx) => {
           this.widths.set(c.id, size.width / settings().zoom);
           // A rename or status dot on this or an earlier tab can push the active one out.
@@ -222,26 +252,21 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
-        .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(c.status === "working", el => el.child(svg("mods/tabs-copy/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-        .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id, this.hasStart); }).child(svg("mods/tabs-copy/close.svg").size(12))));
+        .when(Boolean(program?.icon), el => el.child(div().flex_none().child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
+        .child(div().min_w(0).max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
+        .when(!squeeze && c.status === "working", el => el.child(svg("mods/tabs-copy/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
+        .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim)
+          .accessibility_label("Close tab").tooltip("Close tab").on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id, this.hasStart); }).child(svg("mods/tabs-copy/close.svg").size(12))));
     };
-    const root = layout(), sidebar = find(root, "sidebar"), w = window();
-    // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
-    const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
-      : 10;
-    const panel = find(root, "panel"), body = find(root, "panel-body");
-    const panels = panelsOf(root), enabled = panels.map(([id]) => id);
-    this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label) => {
       const on = panel && !panel.hidden && body?.active === id;
+      const showLabel = panelLabels || !ICONS.has(id); // a button without an icon keeps its label
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+        .accessibility_label(label).when(!showLabel, el => el.tooltip(label))
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => togglePanel(id)).when(ICONS.has(id), el => el.child(svg(`mods/tabs-copy/panel-${id}.svg`).size(14))).child(label);
+        .on_click(() => togglePanel(id)).when(ICONS.has(id), el => el.child(svg(`mods/tabs-copy/panel-${id}.svg`).size(14))).when(showLabel, el => el.child(label));
     };
     this.shown = shown;
     const ids = new Set(shown.map(tab => tab.id));
@@ -265,7 +290,8 @@ export default class Tabs extends View {
     const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
     const fade = side => div().absolute().top(0).h_full().w(FADE).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
       .child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, `${t.chrome}00`, t.chrome)).absolute().top(0).left(0).size_full());
-    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    return h_flex().size_full().min_w(0).pl(lightsPadding).pr(right).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .on_size_change(({ width }, cx) => { if (width !== this.rowWidth) { this.rowWidth = width; cx.notify(); } })
       .on_mouse_up("left", () => { this.pressed = null; })
       // The strip scrolls natively under the wheel; check the counts after it moved.
       .on_scroll_wheel((_e, cx) => this.measure(cx))
@@ -277,10 +303,10 @@ export default class Tabs extends View {
         .when(hiddenLeft.length > 0 && !this.edges.clearLeft, el => el.child(fade("left")))
         .when(hiddenRight.length > 0 && !this.edges.clearRight, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
-      .child(button("tab-new", "+", openNewMenu))
-      .children(panels.map(([id, label]) => panelButton(id, label)))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-copy/win-min.svg").size(16) : "−", () => run("window.minimize")))
-        .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-copy/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-copy/win-close.svg").size(16) : svg("mods/tabs-copy/close.svg").size(13), () => run("window.close"))));
+      .child(button("tab-new", "+", "New tab", openNewMenu))
+      .when(panelIcons, el => el.children(panels.map(([id, label]) => panelButton(id, label))))
+      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-copy/win-min.svg").size(16) : "−", "Minimize", () => run("window.minimize"), captionSize))
+        .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-copy/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), captionSize))
+        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-copy/win-close.svg").size(16) : svg("mods/tabs-copy/close.svg").size(13), "Close window", () => run("window.close"), captionSize)));
   }
 }
