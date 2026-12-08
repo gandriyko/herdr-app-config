@@ -6,25 +6,27 @@ Install `jq` and let each agent call `mods/status-copy/helpers/agent-info.sh`. I
 
 ## Claude Code
 
-The status line command gets the JSON. With no status line yet, make `~/.claude/statusline.sh`:
-
-```sh
-#!/bin/sh
-in=$(cat)
-printf '%s' "$in" | sh "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/status-copy/helpers/agent-info.sh" claude 2>/dev/null
-# Inside Herdr the status bar shows model, effort and context: print the rest of your status line after this.
-[ -n "$HC_TERMINAL_ID" ] && exit 0
-printf '%s' "$in" | jq -r '.model.display_name + "  " + (.effort.level // "")'
-```
-
-and add to `~/.claude/settings.json`:
+Hooks get the session's transcript: its newest request has the model and effort, its newest reply the tokens in
+context. The window size is not in it: 1M for a Claude 5 model or a `[1m]` model, else 200k. Add to
+`~/.claude/settings.json` (merge into existing `hooks`):
 
 ```json
-"statusLine": { "type": "command", "command": "~/.claude/statusline.sh", "refreshInterval": 60 }
+"hooks": {
+  "SessionStart": [
+    { "hooks": [{ "type": "command", "command": "sh \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/status-copy/helpers/agent-info.sh\" claude-hook", "timeout": 5 }] }
+  ],
+  "UserPromptSubmit": [
+    { "hooks": [{ "type": "command", "command": "sh \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/status-copy/helpers/agent-info.sh\" claude-hook", "timeout": 5 }] }
+  ],
+  "Stop": [
+    { "hooks": [{ "type": "command", "command": "sh \"${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/status-copy/helpers/agent-info.sh\" claude-hook", "timeout": 5 }] }
+  ]
+}
 ```
 
-With a status line of your own, add the `in=$(cat)` and `printf … agent-info.sh claude` lines at its start and read
-`$in` instead of stdin after them. Restart the Claude Code sessions.
+Restart the Claude Code sessions. No `statusLine` is needed: Claude Code keeps an empty line under the prompt for
+one even when it prints nothing. A status line of your own can feed the helper instead (`agent-info.sh claude`
+reads its JSON, which has the exact window size).
 
 ## Codex
 
