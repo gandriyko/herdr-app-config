@@ -143,23 +143,18 @@ function resetText(at, now) {
   return `resets in ${m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`}`;
 }
 
-export function ageText(at, now) {
-  const m = Math.max(0, Math.round((now - at) / 60));
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`;
-}
-
-// The tooltip of a provider group: every window of the reading, the plan, its age; on error the message.
-export function tipText(name, state, now) {
-  if (!state?.report) return `${name}: reading usage…`;
+// What the hover card shows for one provider: plan, error and every window of the reading with its reset.
+export function cardModel(state, now) {
+  if (!state?.report) return { wait: true, rows: [] };
   const rep = state.report;
   const shown = rep.status === "ok" ? rep : state.lastGood;
-  const lines = [name + (shown?.plan ? ` (${shown.plan})` : "")];
-  for (const w of shown?.windows ?? []) {
+  const rows = (shown?.windows ?? []).map((w) => {
     const over = w.resetsAt != null && w.resetsAt <= now;
-    lines.push(`${w.long}: ${over ? "—" : `${w.percent}%`}${w.resetsAt != null ? ` · ${resetText(w.resetsAt, now)}` : ""}`);
-  }
-  if (shown) lines.push(`Read ${ageText(shown.at, now)}${shown.fromLog ? " (from the Codex session log)" : ""}`);
-  if (rep.status === "error") lines.push(`Error: ${rep.message}`);
-  lines.push("Click to refresh");
-  return lines.join("\n");
+    const color = over ? "muted" : w.percent >= 90 ? "blocked" : w.percent >= 75 ? "ansi3" : "muted";
+    return { long: w.long, text: over ? "—" : `${w.percent}%`, fill: over ? 0 : Math.max(0, Math.min(100, w.percent)), color, reset: resetText(w.resetsAt, now) };
+  });
+  return {
+    plan: shown?.plan ?? null, rows,
+    error: rep.status === "error" ? rep.message : null,
+  };
 }
