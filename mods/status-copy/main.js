@@ -61,6 +61,15 @@ const PICKER = { width: 460, height: 560 };
 // Git dir paths that move a branch or ahead/behind: any HEAD (also worktrees/<name>/HEAD), local and remote refs.
 const REFS = /(^|\/)(HEAD|packed-refs)$|\/refs\/(heads|remotes)\//;
 
+// One limit window: five segments (20 % each, lit by use) and the percent beside them.
+function limitCell(it, t, ink) {
+  const lit = Math.ceil(it.fill / 20);
+  const segs = h_flex().gap(2).items_center();
+  for (let i = 0; i < 5; i++) segs.child(div().w(4).h(10).rounded(1).bg(i < lit ? ink : t.border));
+  return h_flex().gap(5).items_center().child(segs)
+    .child(div().text_size(11.5).line_height("12px").text_color(it.color === "muted" ? t.foreground : ink).child(it.text));
+}
+
 export default class WorkspaceStatus extends View {
   init(_props, cx) {
     this.menu = props()?.overlay ?? null; // opened as a popup: the keep-awake menu or the dictation setup, no git, no caffeinate
@@ -171,13 +180,11 @@ export default class WorkspaceStatus extends View {
         .child(image(`mods/status-copy/icons/${def.icon}`).size(13).flex_none());
       if (m.wait) return g.child("…");
       const body = h_flex().gap(6).items_center().when(m.dim, (el) => el.opacity(0.55));
-      // The 5-hour window, a thin rule, the weekly one: each a percent over a small bar; names and resets are in the tooltip.
+      // The 5-hour window, a thin rule, the weekly one: each five segments and a percent; names and resets are in the tooltip.
       m.items.forEach((it, j) => {
         if (j) body.child(div().w(1).h(12).bg(t.border));
         const ink = colors[it.color];
-        body.child(v_flex().gap(1).items_center()
-          .child(div().text_size(10.5).line_height("12px").text_color(it.color === "muted" ? t.foreground : ink).child(it.text))
-          .child(div().w(26).h(3).rounded(2).bg(t.border).child(div().h_full().rounded(2).w(Math.round(26 * it.fill / 100)).bg(ink))));
+        body.child(limitCell(it, t, ink));
       });
       g.child(body);
       if (m.failed) g.child(div().text_color(t.blocked).child("!"));
