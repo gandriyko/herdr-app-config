@@ -7,7 +7,7 @@ place: none
 needs: [git, menu-copy (optional), machine-add (optional)]
 shared_keys: [space.colors]
 reads_keys: [space.colors]
-commands: [space.new, space.select, overlay mod menu-copy (space context menu), overlay mod machine-add]
+commands: [space.new, space.select, overlay mod menu-copy (space context menu), overlay mod machine-add, palette: Add machine (mod.open machine-add)]
 ---
 
 ## What it does
@@ -25,4 +25,5 @@ Layout option `space_marks` (Settings › Look, declared in `layouts/my-layout.j
 
 ## Notes
 Used by `layouts/my-layout.json`. Without `menu-copy` the right-click opens nothing.
+- Adds "Add machine" to the command palette (`mod.open machine-add`), since `my-layout` has no sidebar footer. Without `machine-add` the entry opens nothing; Settings › Machines has the same button.
 - While the window is not visible, the git checks and the machine list wait. The stock 0.1.18 fix is ported: a name starting with an emoji shows the whole emoji as its avatar.

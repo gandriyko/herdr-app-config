@@ -1,6 +1,7 @@
 {
   "place": "none",
   "title": "Spaces",
+  "palette": [{ "title": "Add machine", "command": "mod.open", "args": { "name": "machine-add" }, "words": "ssh server remote host" }],
   "cloned_from": {
     "name": "spaces",
     "version": "0.1.17"
