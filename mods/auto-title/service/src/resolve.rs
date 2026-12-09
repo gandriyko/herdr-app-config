@@ -55,27 +55,36 @@ fn is_version(s: &str) -> bool {
     s.split('.').count() > 1 && s.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// A UUID (`01a25cb3-1304-7c22-af1d-6f99d1fc376f`): Codex shows its thread id
+/// until the thread gets a name from the first prompt.
+fn is_uuid(s: &str) -> bool {
+    let groups: Vec<&str> = s.split('-').collect();
+    groups.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12])
+        && groups.iter().all(|g| g.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 /// What an agent's terminal title says it is doing, or "" when it says only
 /// the agent's name, a path, a host or the folder.
 fn agent_title(pane: &Pane, app: &str, folder: &str) -> String {
-    let mut t = clean(&pane.title);
-    if app == "codex" {
-        // Codex titles read `<thread name> | <project>`.
-        if let Some((name, _)) = t.rsplit_once(" | ") {
-            t = name.trim().to_string();
-        }
-    }
-    let lower = t.to_lowercase();
+    let t = clean(&pane.title);
     let names = ["claude code", "claude", "codex", app];
     let fg = pane.foreground.as_ref().map(|f| f.name.to_lowercase()).unwrap_or_default();
-    let telling = !t.is_empty()
-        && !names.contains(&lower.as_str())
-        && lower != fg
-        && !lower.eq_ignore_ascii_case(folder)
-        && !t.starts_with(['~', '/'])
-        && !t.contains('@')
-        && !is_version(&t);
-    if telling { t } else { String::new() }
+    let telling = |t: &str| {
+        let lower = t.to_lowercase();
+        !t.is_empty()
+            && !names.contains(&lower.as_str())
+            && lower != fg
+            && !lower.eq_ignore_ascii_case(folder)
+            && !t.starts_with(['~', '/'])
+            && !t.contains('@')
+            && !is_version(t)
+            && !is_uuid(t)
+    };
+    // Codex joins its `[tui] terminal_title` items with ` | ` in the order the
+    // user set (default `thread | project`): the first item that says
+    // something is the activity, whatever the order.
+    let parts: Vec<&str> = if app == "codex" { t.split(" | ").map(str::trim).collect() } else { vec![t.as_str()] };
+    parts.into_iter().find(|p| telling(p)).unwrap_or_default().to_string()
 }
 
 /// The last argument that is not a flag.
@@ -203,6 +212,12 @@ mod tests {
         assert_eq!(agent_title(&p, "claude-code", "repo"), "");
         let p = pane(Some("codex"), "Reply with ok | herdr", "codex", &["codex"]);
         assert_eq!(agent_title(&p, "codex", "herdr"), "Reply with ok");
+        let p = pane(Some("codex"), "⠋ herdr | Reply with ok | codex", "codex", &["codex"]);
+        assert_eq!(agent_title(&p, "codex", "herdr"), "Reply with ok");
+        let p = pane(Some("codex"), "01a25cb3-1304-7c22-af1d-6f99d1fc376f | herdr-app | codex", "codex", &["codex"]);
+        assert_eq!(agent_title(&p, "codex", "herdr-app"), "");
+        let p = pane(Some("codex"), "herdr-app | codex", "codex", &["codex"]);
+        assert_eq!(agent_title(&p, "codex", "herdr-app"), "");
         let p = pane(Some("claude-code"), "2.1.314", "2.1.314", &["claude"]);
         assert_eq!(agent_title(&p, "claude-code", "repo"), "");
     }
