@@ -32,7 +32,6 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), mods, themes and agent s
 
 5. Optional:
    - local dictation on macOS: ffmpeg, whisper-cpp and the models listed in [status-copy](mods/status-copy/MOD.md);
-   - the agent's model, effort and context in the status bar: [Agent model in the status bar](docs/agent-status.md).
 
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 
@@ -43,7 +42,6 @@ Nothing is needed in `settings.json`: mods are connected by the layout, not by s
 | [mods/README.md](mods/README.md) | Index of our mods and the shared keys between them |
 | [mods/AGENTS.md](mods/AGENTS.md) | Rules for writing and changing a mod |
 | [docs/skills.md](docs/skills.md) | Agent skills: which folder each agent reads, the skill list |
-| [docs/agent-status.md](docs/agent-status.md) | Claude Code and Codex setup for the model block in the status bar |
 | [docs/themes.md](docs/themes.md) | Our themes and how to check a new one |
 | [docs/shared-helpers.md](docs/shared-helpers.md) | `lib/` helpers and the mods that copy them |
 | [docs/claude-teams.md](docs/claude-teams.md) | Claude Code agent teams as Herdr panes |
