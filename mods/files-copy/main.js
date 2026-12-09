@@ -4,7 +4,7 @@ import { DictationInputs } from "./dictation-input.js";
 // In the tab, Python files: ⌘-click (or F12) a name to jump to its definition (jedi via uvx).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Editor, Input } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, run, shared, setShared, props, openOverlay, closeOverlay } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, run, shared, setShared, props, openOverlay, closeOverlay, notify } from "herdr";
 import { languageFor, nextOpen, editorHighlight, editorSyntax } from "./highlight.js";
 import { Markdown, mdVisible, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
@@ -50,6 +50,7 @@ const lineAt = req => (req?.line ? { line: req.line - 1, col: Math.max(0, (req.c
 // Image files are shown as pictures (drawn from copies, see markdown.js).
 const RASTER = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
 const EXCLUDE = "files-copy.exclude"; // [glob]: names hidden in the tree and the filter
+const REVEAL = "changes-copy.reveal";
 // Dot names hidden unless "Show hidden files" is on; .gitignore is always shown.
 const dotHidden = name => name.startsWith(".") && name !== ".gitignore";
 
@@ -68,7 +69,8 @@ function location() {
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
-const key = () => { const l = location(); return l ? JSON.stringify(l) : null; }; // null: keep the current folder
+const locationKey = loc => loc ? JSON.stringify(loc) : null;
+const pathBase = dir => dir.replace(/^[A-Za-z]:.*|^\\\\.*/, path => path.replace(/\\/g, "/")).replace(/\/+$/, "") + "/";
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const PER_FOLDER = 500, TOTAL = 5000, ALL = 20000, MATCHES = 500;
 // Ignored folders the filter doesn't search inside (same names as the find -prune in loadAll).
@@ -153,7 +155,7 @@ export default class Files extends View {
     this.searching = false; this.finderPlace = null;
     this.search = this.dictation.input({ placeholder: "Filter files" });
     // ↑/↓ in the filter move `cursor` over the matching files (in the order shown), Enter opens it.
-    this.cursor = null; this.order = []; this.filterScroll = ScrollHandle.new();
+    this.cursor = null; this.order = []; this.filterScroll = ScrollHandle.new(); this.treeScroll = ScrollHandle.new();
     // Enter (the input's submit): the file under the cursor, else the first match.
     this.search.on("submit", (_e, cx) => {
       const hit = this.query && (this.order.find(o => o.path === this.cursor) ?? this.order[0]);
@@ -189,8 +191,15 @@ export default class Files extends View {
     });
   }
 
+  panelLocation(loc = location()) {
+    const override = this.revealLocation;
+    if (override && override.from === locationKey(loc) && (loc?.space ?? spaces().find(s => s.active)?.id) === override.to.space) return override.to;
+    this.revealLocation = null;
+    return loc;
+  }
+
   current(context) {
-    const k = key();
+    const k = locationKey(this.panelLocation());
     return this.context === context && (k === null || k === context.key);
   }
 
@@ -204,22 +213,25 @@ export default class Files extends View {
   }
 
   refresh(cx) {
-    const loc = location();
+    const loc = this.panelLocation();
     if (!loc) return; // focus is on a tab with no folder of its own: stay
-    const { cwd, on } = loc, next = key();
+    const { cwd, on } = loc, next = locationKey(loc);
     if (next !== this.context?.key) {
       // Each place (space + folder) keeps its own open folders, file and filter text.
       // The search's state is the place's only once restored there (a quick switch may come before the timer below).
       if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file, query: this.search.value(), searching: this.searching,
         search: this.finderPlace === this.context.key ? this.finder.state() : this.saved.get(this.context.key)?.search });
       const saved = this.saved.get(next);
-      this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
+      this.context = { key: next, ...loc }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
+      this.revealed = null; this.scrollTo = null;
       this.pending = new Set(); this.marks = {}; this.untracked = new Set(); this.top = null; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
       this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0;
       const query = saved?.query ?? "";
       this.query = query.trim().toLowerCase();
       // The input is set outside render (refresh also runs from render).
-      if (this.search.value() !== query) cx.timer.after(0, () => { if (this.context?.key === next) this.search.set_value(query); });
+      if (this.search.value() !== query) cx.timer.after(0, () => {
+        if (this.context?.key === next && this.query === query.trim().toLowerCase()) this.search.set_value(query);
+      });
       // Each place has its own search (query, globs, answer) and its own Files | Search mode; a new place starts on the tree.
       this.searching = saved?.searching ?? false;
       cx.timer.after(0, acx => {
@@ -385,8 +397,8 @@ export default class Files extends View {
   row(path, name, dir, open, depth, t, cur = false) {
     const mark = this.marks[`${this.root}/${path}`], dim = this.isIgnored(path, dir);
     return h_flex().id(`file-${path}`).when(dim, el => el.text_color(t.dim).opacity(0.5)).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-      .when(!dir && path === this.file && !cur, el => el.bg(t.hover))
-      .when(cur, el => el.bg(t.selected))
+      .when(!dir && path === this.file && !cur && this.revealed?.path !== path, el => el.bg(t.hover))
+      .when(cur || (!dir && path === this.file && this.revealed?.path === path), el => el.bg(t.selected))
       // A double click on a file also opens it in its default app (the first click has opened it in the viewer).
       .on_click((e, cx) => {
         if (dir) return !this.query && this.toggle(path, cx);
@@ -406,6 +418,7 @@ export default class Files extends View {
 
   // One file tab per space: a click on another file sends it a new request through shared state.
   pick(path, cx) {
+    this.revealed = null; this.scrollTo = null;
     this.file = path;
     const space = spaces().find(s => s.active);
     // from: the tab shown at the click, where "As pane" puts the viewer beside its terminal.
@@ -424,13 +437,66 @@ export default class Files extends View {
     if (out.length >= TOTAL || depth > 40) return out;
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
-      if (!this.hidden && dotHidden(entry.name)) continue;
-      if (this.excluded(entry.name)) continue;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path);
+      if (!this.revealed?.visible.has(path) && ((!this.hidden && dotHidden(entry.name)) || this.excluded(entry.name))) continue;
+      if (!entry.dir && path === this.scrollTo) {
+        this.treeScroll.scroll_to_item(out.length);
+        this.scrollTo = null;
+      }
       out.push(this.row(path, entry.name, entry.dir, open, depth, t));
       if (entry.dir && open) this.rows(path, depth + 1, out, t);
     }
     return out;
+  }
+
+  panelReveal(cx) {
+    // Contract: Changes sends a repo-relative path for the active space and machine.
+    const req = shared(REVEAL);
+    if (!req?.path || req.ts === this.revealSeen || spaces().find(s => s.active)?.id !== req.space) return;
+    this.revealSeen = req.ts;
+    cx.timer.after(0, acx => {
+      if (shared(REVEAL)?.ts !== req.ts || spaces().find(s => s.active)?.id !== req.space) return;
+      setShared(REVEAL, null);
+      const focus = location(), loc = this.panelLocation(focus);
+      const full = pathBase(req.root) + req.path;
+      const base = loc?.cwd && pathBase(loc.cwd);
+      let path = req.path;
+      if (base && loc.space === req.space && (loc.on ?? null) === req.on && full.startsWith(base)) {
+        path = full.slice(base.length);
+      } else {
+        this.revealLocation = { from: locationKey(focus), to: { cwd: req.root, on: req.on, space: req.space } };
+      }
+      if (this.context?.key !== locationKey(this.panelLocation())) this.refresh(acx);
+      const context = this.context;
+      const reveal = this.revealed = { path, visible: new Set() };
+      if (this.searching) this.toggleSearch(false, acx);
+      if (this.query || this.search.value()) this.clearFilter(acx);
+      acx.spawn(async acx => {
+        const live = () => this.revealed === reveal && this.current(context);
+        try {
+          let parent = "";
+          const parts = path.split("/");
+          for (const [index, name] of parts.entries()) {
+            const dir = index < parts.length - 1;
+            const contains = () => this.entries.get(parent)?.some(entry => entry.name === name && entry.dir === dir);
+            if (!contains()) await this.loadFolder(parent, context);
+            if (!live()) return;
+            if (!contains()) throw new Error("The file is missing or outside the file tree's listing limits.");
+            const entryPath = parent ? `${parent}/${name}` : name;
+            reveal.visible.add(entryPath);
+            if (dir) this.folders.add(entryPath);
+            parent = entryPath;
+          }
+          this.file = path;
+          this.scrollTo = path;
+        } catch (e) {
+          if (!live()) return;
+          this.revealed = null;
+          notify({ title: "Go to File", body: String(e.message ?? e), level: "warning" });
+        }
+        acx.notify();
+      });
+    });
   }
 
   // A change made from the menu: after a rename or delete, open folders, the marked file and the filter's list
@@ -1389,9 +1455,10 @@ export default class Files extends View {
     if (this.fileDialog) return this.fileDialog.render(cx);
     if (props()?.unsaved) return this.saveDialog(t);
     if (this.tab) { this.retitle(this.tabChanges(), cx); this.pickRequest(cx); this.pickNav(cx); return this.renderTab(t, cx); }
-    const k = key();
+    const k = locationKey(this.panelLocation());
     if (k !== null && k !== this.context?.key) this.refresh(cx);
     this.panelChanges(cx);
+    this.panelReveal(cx);
     return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       // The panel's bottom edge, for the right-click menu (copy.js); no redraw.
       .on_mouse_move(e => { if (e.bounds) this.floor = this.finder.floor = e.bounds.y + e.bounds.height; })
@@ -1444,7 +1511,7 @@ export default class Files extends View {
           .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(3).border_1().text_size(10)
             .border_color(this.hidden ? t.accent : t.input).when(this.hidden, d => d.bg(t.accent).text_color(t.accent_foreground)).child(this.hidden ? "✓" : ""))
           .child("Show hidden files")))))
-      .when(!this.searching, el => el.child(this.query ? this.filterView(t) : v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(this.rows("", 0, [], t))
+      .when(!this.searching, el => el.child(this.query ? this.filterView(t) : v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.treeScroll).p(6).children(this.rows("", 0, [], t))
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))));
   }

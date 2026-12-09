@@ -6,7 +6,7 @@ install: copy the folder mods/files-copy into ~/.config/herdr-app/mods/files-cop
 place: none
 needs: [sh, git, find (filter outside git), rg (content search; grep without it), uv (uvx fetches jedi on first use; Python go-to-definition only), curl (web images in Markdown), xdg-open (the menu's Open, Linux only), trash or gio (the menu's Move to Trash)]
 shared_keys: [files-copy.open, files-copy.exclude, files-copy.place, files-copy.nav, files-copy.changed, wb.diff.request]
-reads_keys: [wb.diff.request (root of the focused diff tab; optional)]
+reads_keys: [wb.diff.request (root of the focused diff tab; optional), changes-copy.reveal (Go to File; optional)]
 commands: [files-copy.paste-dictation, pane.focus and terminal.paste (Send to Agent), tab.new (files-copy with props), tab.select, tab.rename, tab.close, pane.split, pane.close, overlay mod files-copy (right-click menu, new / rename / trash dialog, save dialog), mod wb-diff (tab)]
 ---
 
@@ -27,6 +27,8 @@ from `git ls-files -co --exclude-standard` (tracked and untracked) plus ignored 
 ↑/↓ in the input move a highlight over the matching files (wrapping, the list scrolls to it); Enter opens
 the highlighted file, or the first match when none is.
 Esc or the × in the input clears the filter and brings back the normal tree.
+
+**Go to File** in Changes returns to the tree, clears the filter, expands the file's parent folders and scrolls the highlighted row into view. Hidden or excluded entries along the selected path are temporarily visible. If the file is outside the current folder, the tree uses the repository root until focus moves to a different folder.
 
 Search in files: the `Files | Search` switch in the panel's header (in place of its title) shows the tree or the search
 (search.js) (Esc in a search field goes back to the tree). Each place (space and folder) keeps its own mode, query,

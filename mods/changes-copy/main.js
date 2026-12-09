@@ -1,7 +1,7 @@
 import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, Scrollbar, Input } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window, notify } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window, notify, layout } from "herdr";
 import { migrate, models, modelFor, settingsFor, setUse, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
 
 // The repo's own rules for commit messages, as "### path\n<text>" blocks: tracked agent docs (CLAUDE.md, AGENTS.md,
@@ -71,6 +71,19 @@ const COMMIT_MIN = 40, COMMIT_MAX = 420; // commit message box height, px
 // Per-project generation settings (model, language, template) live in shared("wb.ai.project") (ai.js), edited in wb-ai.
 const openGenSettings = () => openOverlay({ mod: "wb-ai", kind: "window", key: "wb-ai", width: 580 });
 const openCommitSettings = (project) => openOverlay({ mod: "wb-ai", kind: "dialog", width: 560, props: { use: "commit", project, projectName: projectName(project) } });
+
+function filesPanel(node) {
+  // The side panel stack is shared with tabs-copy in my-layout.
+  if (node?.id === "panel") {
+    const stack = node.children?.find(child => child.id === "panel-body");
+    return stack?.children?.find(child => child.content?.mod === "files-copy")?.id;
+  }
+  for (const child of node?.children ?? []) {
+    const id = filesPanel(child);
+    if (id) return id;
+  }
+}
+
 export default class Changes extends View {
   close() { this.dictation?.clear(); }
 
@@ -355,19 +368,22 @@ export default class Changes extends View {
   // Stage: files with worktree changes (untracked too); Unstage: files with staged ones (not a conflict, which
   // staging resolves); Discard: before the first commit only untracked files.
   rowMenu(path, isDir, at) {
-    if (!this.canDiscard() || this.context !== this.key()) return;
+    if (!this.root || this.context !== this.key()) return;
     const files = this.files.filter((f) => isDir ? f.path.startsWith(path + "/") : f.path === path);
-    const stage = files.filter((f) => f.unstaged).map((f) => f.path), unstage = files.filter((f) => f.staged && f.status !== "U").map((f) => f.path);
-    const discard = (isDir || files[0]?.fresh || this.hasHead) && (!isDir || this.hasHead) ? this.discardProps(path, isDir) : null;
+    const editable = this.canDiscard() ? files : [];
+    const stage = editable.filter((f) => f.unstaged).map((f) => f.path), unstage = editable.filter((f) => f.staged && f.status !== "U").map((f) => f.path);
+    const discard = editable.length && (isDir ? this.hasHead : this.hasHead || files[0].fresh) ? this.discardProps(path, isDir) : null;
     const where = isDir ? " Folder" : "";
     const items = [
+      !isDir && files[0] && files[0].status !== "D" && { id: "go-to-file", label: "Go to File", icon: "file", path },
       stage.length && { id: "stage", label: `Stage${where}`, icon: "plus", paths: stage },
       unstage.length && { id: "unstage", label: `Unstage${where}`, icon: "minus", paths: unstage },
       discard && { id: "discard", label: isDir ? "Discard Changes in Folder…" : discard.fresh.length ? "Delete Untracked File…" : "Discard Changes…", icon: "discard", danger: true, sep: Boolean(stage.length || unstage.length), discard },
     ].filter(Boolean);
     if (!items.length) return;
     const height = 12 + items.length * 30 + items.filter((i) => i.sep).length * 9;
-    openOverlay({ mod: "changes-copy", kind: "popup", width: 240, height, at, props: { rowMenu: { root: this.root, on: this.on ?? null, hasHead: this.hasHead, items } } });
+    const space = spaces().find((s) => s.active)?.id;
+    openOverlay({ mod: "changes-copy", kind: "popup", width: 240, height, at, props: { rowMenu: { root: this.root, on: this.on ?? null, space, hasHead: this.hasHead, items } } });
   }
 
   rowMenuView() {
@@ -387,6 +403,20 @@ export default class Changes extends View {
   // The menu closes after git returns (a closed view's task never finishes); a failure posts a notification.
   chooseRow(item, cx) {
     const menu = props().rowMenu;
+    if (item.id === "go-to-file") {
+      closeOverlay(props()?.overlay);
+      if (spaces().find((s) => s.active)?.id !== menu.space) return;
+      const child = filesPanel(layout());
+      if (!child) {
+        notify({ title: "Go to File", body: "This layout has no Files panel in the side panel stack.", level: "warning" });
+        return;
+      }
+      run("layout.select", { stack: "panel-body", child });
+      run("layout.show", { id: "panel" });
+      // Contract: the Files panel reads this request and reveals the row in its tree.
+      setShared("changes-copy.reveal", { space: menu.space, root: menu.root, on: menu.on, path: item.path, ts: Date.now() });
+      return;
+    }
     if (item.discard) { closeOverlay(props()?.overlay); this.openDiscard(item.discard); return; }
     if (this.staging) return;
     this.staging = true;
