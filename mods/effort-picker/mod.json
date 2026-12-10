@@ -1,8 +1,8 @@
 {
   "place": "none",
-  "title": "Effort",
-  "overlay": {"kind": "dialog", "width": 300, "height": 264},
+  "title": "Agent model and effort",
+  "overlay": {"kind": "dialog", "width": 300, "height": 300},
   "palette": [
-    {"title": "Set agent effort", "command": "mod.open", "args": {"name": "effort-picker"}, "words": "reasoning codex claude"}
+    {"title": "Set agent model or effort", "command": "mod.open", "args": {"name": "effort-picker"}, "words": "reasoning codex claude"}
   ]
 }
