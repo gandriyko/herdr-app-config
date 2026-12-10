@@ -1,20 +1,21 @@
 // Open PRs per repo through gh, and the Jira keys that pick an agent's PR. Pure helpers: the instance
 // keeps the state from newPrState().
+// The PR list is openPrs (./pr-badges.js, copy of lib/pr-badges.js): the same cached gh GraphQL request the prs and
+// jira mods send, so gh's disk cache answers whichever mod asks second within 60 s.
+import { openPrs } from "./pr-badges.js";
 
 export const CHECKS_WORD = { fail: "failing", pass: "passing", pending: "pending", none: "none" };
 const MAX_COMMON = 200;
 const MAX_REPOS = 30;
 const PR_EVERY = 60000;
 const NO_PR_EVERY = 5 * 60000;
-export const RECHECK = 60000; // after an agent stops: past gh's 55 s cache
+export const RECHECK = 65000; // after an agent stops: past gh's 60 s cache (openPrs)
 const DEFAULT_EVERY = 30 * 60000;
 const GH_DOWN = 10 * 60000;
 const FAIL_RETRY = 5 * 60000;
 
-// The open PRs of the cwd's repo with the head commit's rollup state. gh caches the answer on disk
-// for 55 s keyed by the request, so every copy sending this exact query shares one GitHub call.
-const PRS_QUERY = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100){nodes{number headRefName commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}";
-const PRS_ARGS = ["api", "graphql", "--cache", "55s", "-F", "owner={owner}", "-F", "name={repo}", "-f", `query=${PRS_QUERY}`];
+// "owner/name" from a git remote URL (https or ssh), or null.
+const repoName = (url) => /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
 // GitHub's StatusState of the rollup as "fail" | "pending" | "pass"; no rollup is "none".
 const CHECKS = { FAILURE: "fail", ERROR: "fail", PENDING: "pending", EXPECTED: "pending", SUCCESS: "pass" };
 
@@ -72,7 +73,7 @@ export function prOf(st, place) {
 }
 
 // An agent with no PR that stopped working may have just opened one: its repo is asked on the next
-// refresh, and once more RECHECK later (gh's 55 s cache can answer the first ask from before the PR).
+// refresh, and once more RECHECK later (gh's 60 s cache can answer the first ask from before the PR).
 // One recheck per repo: agents stopping in the same minute share it. Whether a repo was marked.
 export function askAgain(st, place) {
   const r = place && !prOf(st, place) && st.repos.get(st.common.get(place.cwd));
@@ -107,20 +108,25 @@ export async function refreshPrs(st, places, exec, alive) {
     let r = st.repos.get(key);
     if (!r) {
       if (st.repos.size >= MAX_REPOS) st.repos.delete(st.repos.keys().next().value);
-      r = { cwd: e.cwd, at: 0, next: 0, recheckAt: 0, asked: new Set(), prs: {}, def: null, defAt: 0 };
+      r = { cwd: e.cwd, at: 0, next: 0, recheckAt: 0, asked: new Set(), prs: {}, def: null, defAt: 0, slug: null };
       st.repos.set(key, r);
     }
     r.cwd = e.cwd;
-    // The repo's default branch (git's origin/HEAD), re-read every 30 min; a failure means main/master only.
+    // The repo's default branch (git's origin/HEAD) and owner/name (origin's URL, for openPrs), re-read every
+    // 30 min; a failure means main/master only, and no origin means no gh call.
     if (!r.defAt || now - r.defAt > DEFAULT_EVERY) {
-      const d = await exec("git", ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd: r.cwd, timeout: 5000 }).catch(() => null);
+      const [d, u] = await Promise.all([
+        exec("git", ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd: r.cwd, timeout: 5000 }).catch(() => null),
+        exec("git", ["remote", "get-url", "origin"], { cwd: r.cwd, timeout: 5000 }).catch(() => null),
+      ]);
       if (!alive()) return;
       r.def = d?.code === 0 ? d.stdout.trim().replace(/^origin\//, "") || null : null;
+      r.slug = u?.code === 0 ? repoName(u.stdout.trim()) : null;
       r.defAt = Date.now();
     }
     // Only a feature branch, or a Jira key an agent names (its PR may be on another branch), can have a PR; none, no gh call.
     const cands = [...e.branches].filter((b) => b && b !== "HEAD" && b !== "main" && b !== "master" && b !== r.def);
-    if (!cands.length && !keys.length) {
+    if (!r.slug || (!cands.length && !keys.length)) {
       r.prs = {};
       r.asked = new Set();
       r.next = 0;
@@ -130,31 +136,26 @@ export async function refreshPrs(st, places, exec, alive) {
     if (!novel && now < r.next) continue;
     const start = Date.now();
     if (r.recheckAt && start >= r.recheckAt) r.recheckAt = 0; // this ask is the recheck
-    const res = await exec("gh", PRS_ARGS, { cwd: r.cwd, timeout: 15000 }).catch(() => null);
+    let list = null, error = null;
+    try { list = (await openPrs(r.slug, r.cwd, null)).prs; } catch (e) { error = e; }
     if (!alive()) return;
     const at = Date.now();
     r.at = at;
     r.asked = new Set([...cands, ...keys]);
-    if (!res) {
-      // gh isn't installed (or the folder is gone): no chips, ask again in 10 minutes.
+    if (error?.setup) {
+      // gh isn't installed or not logged in: no chips, ask again in 10 minutes.
       st.ghDownUntil = at + GH_DOWN;
       for (const x of st.repos.values()) x.prs = {};
       return;
     }
-    if (res.code !== 0) {
-      if (/auth login|not logged|GH_TOKEN|authenticat/i.test(res.stderr)) {
-        st.ghDownUntil = at + GH_DOWN;
-        for (const x of st.repos.values()) x.prs = {};
-        return;
-      }
+    if (error) {
       // Not a GitHub repo, offline: keep the last good answer, try again later.
       r.next = at + FAIL_RETRY;
       continue;
     }
     try {
       const prs = {};
-      for (const pr of JSON.parse(res.stdout).data.repository.pullRequests.nodes)
-        prs[pr.headRefName] = { n: pr.number, c: CHECKS[pr.commits.nodes[0]?.commit.statusCheckRollup?.state] ?? "none" };
+      for (const pr of list) prs[pr.headRefName] = { n: pr.number, c: CHECKS[pr.statusCheckRollup[0]?.state] ?? "none" };
       r.prs = prs;
       // From when gh started, with slack so the 30 s tick lands on the mark; a PR on a candidate branch is checked every 60 s, none every 5 min.
       const found = cands.some((b) => prs[b]) || keys.some((k) => Object.keys(prs).some((b) => keyIn(b, k)));

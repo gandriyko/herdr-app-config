@@ -1,4 +1,4 @@
-// Copy of lib/pr-badges.js (prs, jira): edit lib/pr-badges.js, then run scripts/sync-lib.
+// Copy of lib/pr-badges.js (prs, jira, agents-copy): edit lib/pr-badges.js, then run scripts/sync-lib.
 // A PR's badges, worked out the same way in every mod that shows one: CI state, approval and Copilot's review
 // (requested, reviewing, open threads by severity). Pure helpers plus one cached gh GraphQL call (openPrs); the mod keeps the state.
 import { exec } from "herdr";
