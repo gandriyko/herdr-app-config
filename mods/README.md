@@ -30,7 +30,6 @@ when one of them is absent.
 | [menu-copy](menu-copy/MOD.md) | Context menu (clone of menu) with Remove all worktrees for a space: removes the repo's clean linked worktrees and closes their spaces. |
 | [prs](prs/MOD.md) | Panel listing my (or all) open GitHub PRs for the focused repo, with detail, approve, create-PR and AI review/description. |
 | [spaces-copy](spaces-copy/MOD.md) | Sidebar spaces list (clone of spaces) whose right-click opens menu-copy. |
-| [start-tab](start-tab/MOD.md) | Start tab that keeps a space open after its last tab closes; opens a terminal or an installed agent in its place. |
 | [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, dictation, a keep-awake button and a command-palette hint. |
 | [tabs-copy](tabs-copy/MOD.md) | Top tab bar with space tabs, hidden-tab counts, side-panel toggle buttons and window controls. |
 | [wb-ai](wb-ai/MOD.md) | AI model registry and per-project settings window used to generate commit messages, reviews and MR descriptions. |
