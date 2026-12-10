@@ -27,6 +27,7 @@ when one of them is absent.
 | [history](history/MOD.md) | Search and read past agent sessions (Claude, Codex, ...) via the human-history tool, with resume and an AI mode that asks Claude or Codex about them |
 | [jira](jira/MOD.md) | Panel with my open Jira issues (grouped by sprint or status, sorted by date) and optional project backlogs, each issue with its open PRs (CI, Copilot, approval) and the current worktree's issue highlighted |
 | [prs](prs/MOD.md) | Panel listing my (or all) open GitHub PRs for the focused repo, with detail, approve, create-PR and AI review/description. |
+| [session-start](session-start/MOD.md) | Start session dialog (opened by jira and prs): an agent on a task in a new worktree or here, as a new session or a past one resumed. |
 | [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, a keep-awake button and a command-palette hint. |
 | [tabs-copy](tabs-copy/MOD.md) | Top tab bar with space tabs, hidden-tab counts, side-panel toggle buttons and window controls. |
 | [wb-ai](wb-ai/MOD.md) | AI model registry and per-project settings window used to generate commit messages, reviews and MR descriptions. |
@@ -43,4 +44,5 @@ Keys are not prefixed with a mod name on purpose and must not be renamed. Each i
 | `wb.diff.request` | changes-copy, files-copy (Show Diff) | wb-diff | `null`, nothing shown |
 | `changes-copy.reveal` | changes-copy (Go to File) | files-copy (tree, clears it on acceptance) | no file to reveal |
 | `changes-copy.nav` | changes-copy | wb-diff | no back / forward from the panel |
+| `jira.description` | jira (as it opens the Start session dialog) | session-start (via `descriptionKey`) | the agent starts without a description after 15 s |
 | `files-copy.open` | files-copy (panel), wb-diff (Open in Files) | files-copy (file tab) | the tab keeps the file it was opened with |
