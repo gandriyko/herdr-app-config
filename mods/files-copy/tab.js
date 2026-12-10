@@ -476,7 +476,7 @@ export class FileTab {
   // thumb is dragged (this.bar): vertical at the right, horizontal at the bottom while some line is wider than the view.
   scrollbars(el, t, total, H) {
     if (!this.overView && !this.bar) return el;
-    const z = settings().zoom || 1, start = (drag, cx) => { this.bar = drag; this.setScroll(drag, drag.offset, cx); };
+    const z = settings().zoom || 1, start = (drag, cx) => { this.bar = drag; this.setScroll(drag, drag.offset, cx); cx.notify(); };
     const v = scrollbar({ id: "files-vbar", axis: "y", t, track: H, view: H, total, offset: this.scrollY, z, start });
     const visible = this.viewW - this.gutter, wide = this.longest * CHAR_W + this.gutter + 40 - this.viewW;
     const h = this.wrap ? null : scrollbar({ id: "files-hbar", axis: "x", t, track: visible - 12, view: visible, total: visible + Math.max(0, wide), offset: this.scrollX, z, start });
