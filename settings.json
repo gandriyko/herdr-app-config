@@ -10,7 +10,9 @@
   "appearance": "dark",
   "layouts": {
     "my-layout": {
-      "space_marks": "letter"
+      "space_marks": "letter",
+      "auto_title": true
     }
-  }
+  },
+  "updates": "notify"
 }

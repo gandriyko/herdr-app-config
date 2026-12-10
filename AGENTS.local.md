@@ -5,6 +5,10 @@ Before writing or changing a mod, read `mods/AGENTS.md`: the rules for our mods 
 caching, isolation, MOD.md, `lib/` sync). `mods/README.md` lists them. Every other folder in `mods/` is
 shipped with Herdr and replaced on start: never edit it.
 
+Verify mod UI changes live in the already-running Herdr window. Use its hot
+reload and inspect the result there. Do not launch a separate Herdr instance
+for verification.
+
 ## Themes
 When adding or changing themes, follow [Checking a new or changed theme](docs/themes.md#checking-a-new-or-changed-theme).
 Check contrast and verify Markdown in the running app in every mod that renders it.
