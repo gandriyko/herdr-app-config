@@ -8,6 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
+import { scrollbar, follow } from "./scrollbar.js";
 import { props, shared, setShared, spaces, panes, theme, settings, exec, readTextFile, run, notify, appHome } from "herdr";
 
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "core.quotepath=false"];
@@ -813,7 +814,6 @@ export default class DiffView extends View {
     const first = this.indexAt(off), n = this.rows.length;
     let last = first;
     while (last < n && g.ys[last] < off + H) last++;
-    const thumb = max ? Math.max(24, H * H / total) : 0, thumbTop = max ? off / max * (H - thumb) : 0;
     const scroll = (to) => { this.scrollY = Math.max(0, Math.min(max, to)); };
     // The file at the top of the view, and how far through the changes the view is.
     const fi = this.rows[first]?.fi ?? -1, cf = this.files[fi];
@@ -943,9 +943,12 @@ export default class DiffView extends View {
         .child(div().id("diff-close").w(26).h(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close").on_mouse_down("left", stop).on_click(() => { const tab = this.shownTab(); if (tab) run("tab.close", { id: tab, confirmed: true }); }).child(svg("mods/wb-diff/icons/close.svg").size(12))))
       .child(div().id("diff-body").flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(FONT)
         .on_size_change((s, cx) => { const h = s.height / z, w = s.width / z; if (h !== this.viewH || w !== this.viewW) { this.viewH = h; this.viewW = w; cx.notify(); } })
-        .on_hover((hovered) => { if (!hovered) { this.thumbDrag = null; this.selecting = false; } })
-        .on_mouse_up("left", () => { this.thumbDrag = null; this.selecting = false; })
-        .on_mouse_move((e, cx) => { if (this.thumbDrag) { scroll(this.thumbDrag.off + (e.position.y - this.thumbDrag.y) / z * max / Math.max(1, H - thumb)); cx.notify(); } })
+        .on_hover((hovered, cx) => {
+          if (hovered !== Boolean(this.overView)) { this.overView = hovered; cx.notify(); } // the scrollbar shows while it is over the view
+          if (!hovered) this.selecting = false;
+        })
+        .on_mouse_up("left", () => { this.selecting = false; })
+        .map((e) => follow(e, this.thumbDrag, z, (to, cx) => { if (to !== this.scrollY) { this.scrollY = to; cx.notify(); } }, (cx) => { this.thumbDrag = null; cx.notify(); }))
         .on_scroll_wheel((ev, cx) => {
           if (Math.abs(ev.delta.y) < Math.abs(ev.delta.x)) return;
           scroll(off - ev.delta.y / z); cx.stop_propagation(); cx.notify();
@@ -957,7 +960,12 @@ export default class DiffView extends View {
         .when(n > 0 && !split, (e) => e.child(h_flex().size_full().child(column("unified", this.wrap ? colW : this.uniW))))
         .children(overlay)
         .when(!n, (e) => e.child(div().p(12).text_color(t.dim).child(this.error || (this.loading ? "Loading diff…" : r ? "No text changes" : "Open a changed file from the Changes panel"))))
-        .when(thumb > 0, (e) => e.child(div().id("diff-thumb").absolute().right(2).top(thumbTop).w(6).h(thumb).rounded(3).bg(t.border).hover((s) => s.bg(t.input))
-          .on_mouse_down("left", (ev, cx) => { this.thumbDrag = { y: ev.position.y, off }; cx.stop_propagation(); }))));
+        // The scrollbar (./scrollbar.js, copy of lib/scrollbar.js), shown while the pointer is over the view or the
+        // thumb is dragged.
+        .map((e) => {
+          const bar = (this.overView || this.thumbDrag) && scrollbar({ id: "diff-vbar", axis: "y", t, track: H, view: H, total, offset: off, z,
+            start: (drag, cx) => { this.thumbDrag = drag; scroll(drag.offset); cx.notify(); } });
+          return bar ? e.child(bar.absolute().right(0).top(0)) : e;
+        }));
   }
 }

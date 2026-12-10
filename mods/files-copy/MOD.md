@@ -155,12 +155,14 @@ back and forward through jumps (file and scroll position); a new jump drops the 
 side buttons work only when mapped to ⌘[ / ⌘] (Logi Options+, SteerMouse, BetterTouchTool): the mod API
 reports only the left, right and middle buttons. The view is read-only with a caret: a click places it, drag or Shift+click selects,
 double-click selects a word, triple-click a line; arrows (Shift extends), Home/End, PageUp/PageDown,
-⌘←/⌘→ (line indent/end), ⌘↑/⌘↓ (file start/end) move it; ⌘A selects all and ⌘C copies. Typing changes nothing there: the Edit button switches to the built-in editor with the same caret or selection (⌘-click definitions are off until View). The wheel scrolls. While a line is wider than the view, a horizontal scrollbar shows at the bottom (drag the thumb, or press beside it to jump). Other languages have no go-to-definition.
+⌘←/⌘→ (line indent/end), ⌘↑/⌘↓ (file start/end) move it; ⌘A selects all and ⌘C copies. Typing changes nothing there: the Edit button switches to the built-in editor with the same caret or selection (⌘-click definitions are off until View). The wheel scrolls. While the pointer is over the view (or a thumb is dragged), a vertical scrollbar shows at the right when the text is taller than the view, and a horizontal one at the bottom when a line is wider (either: drag the thumb, or press beside it to jump); they look like the built-in editor's (square 6 px thumb, 4 px from the edge, the text colour at 35 % opacity, see-through so the text under it stays readable, no track). Other languages have no go-to-definition.
 
 ⌘-click (Ctrl-click) on a file path in a terminal opens it in this tab, centred on the line of a `path:line` or `path:line:col` suffix. It gets every local path and asks `file --mime`, so a file without an extension is sorted by its content too: text (SVG included) opens here, binary content with an extension (pictures, PDF, Office files, archives, media) opens in its macOS app (`open`). A binary file without an extension (an executable, a PDF named `invoice`) is left to Herdr's usual opener. Folders, missing files and other machines' files go to Herdr's usual opener. The project root for go-to-definition is the space's folder when the file is in it, else the terminal's folder.
 
 ## Files
-- main.js: the panel (tree), the file tab (same class, opened with props) and go-to-definition (the jedi
+- main.js: the panel (tree) and the "Save changes?" dialog; opened with props it delegates to the classes below
+  (`FileTab`, `CopyMenu`, `FileDialog`).
+- tab.js: the file tab (`FileTab`: view, edit, find and replace, Markdown, pictures) and go-to-definition (the jedi
   script is the `GOTO` string, so it also runs on remote machines).
 - open.js: `openFile(req)`, the one-tab-per-space opening shared by the panel, its search and link.js.
 - copy.js: the right-click menu (`copyMenu` opens it, `CopyMenu` draws it).
@@ -170,6 +172,7 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - link.js: the terminal link handler (`handleLink`); mod.json's `link_handlers` rule picks the paths it gets.
 - wraprows.js: the view's screen rows, with and without line wrap.
 - highlight.js: per-line syntax highlighter for the Python view (copy of `lib/highlight.js`; edit it there and run `scripts/sync-lib`).
+- scrollbar.js: the view's scrollbar, styled like the built-in editor's (square see-through thumb, shown while the pointer is over the view; drag it, or press beside it to jump; the drag follows the pointer anywhere in the window). Copy of `lib/scrollbar.js`; edit it there and run `scripts/sync-lib`.
 - find.js: the find box's query as a RegExp and its hits (case, word, regex; capped at 1000). Copy of `lib/find.js`; edit it there and run `scripts/sync-lib`.
 - chevron-down.svg, chevron-right.svg, file.svg, folder.svg: tree icons; chevron-left.svg: a sub-menu opening left; spinner.svg: while finding; close.svg: clears the filter; options.svg: the filter options button.
 - Header icons: search.svg, undo.svg (revert), clock.svg (auto-save), wrap.svg (line wrap), save.svg, eye.svg / file-text.svg /
