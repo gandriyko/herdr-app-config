@@ -9,8 +9,5 @@ in `lib/` and copied into each mod that has a file of the same name. Edit `lib/<
 | `ai.js` | `wb-ai`, `changes-copy`, `prs` |
 | `highlight.js` | `wb-diff`, `files-copy`, `prs`, `history` |
 | `markdown.js`, `md-*.svg` | `files-copy`, `prs`, `history` |
-| `asking.js` | `agents-copy`, `agents-board` |
-| `prs.js` | `agents-copy`, `agents-board` |
 | `pr-badges.js` | `prs`, `jira` |
 | `find.js` | `files-copy`, `wb-diff` |
-| `card.js` | `agents-copy`, `agents-board` |

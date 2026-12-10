@@ -67,7 +67,6 @@
     "cmd-alt-7": "agent.select:7",
     "cmd-alt-8": "agent.select:8",
     "cmd-alt-9": "agent.select:9",
-    "cmd-shift-a": "mod.open:agents-board",
     "cmd-shift-e": "mod.open:effort-picker",
     "cmd-shift-c": {"command": "tab.new", "args": {"argv": ["claude"]}}
   },

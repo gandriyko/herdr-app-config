@@ -1,7 +1,6 @@
-import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
 import * as fs from "fs/promises";
-import { v_flex, h_flex, Scrollbar, Input, Textarea, Popup } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, Input, Textarea, Popup, InputState, TextareaState } from "gpui-base";
 import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, props, openOverlay, closeOverlay, appHome, notify, window, layoutOptions } from "herdr";
 import { Buffer } from "buffer";
 import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUrl } from "./pr-badges.js";
@@ -299,29 +298,27 @@ const normalizeSite = (text) => {
 };
 
 export default class Jira extends View {
-  close() { this.dictation?.clear(); }
 
   init(_props, cx) {
-    this.dictation = new DictationInputs("jira", cx);
     // Opened as the "Start session" dialog of an issue (see openStart).
     if (props()?.start) { this.initStart(cx); return; }
     this.mine = []; this.groups = []; this.backlog = []; this.backlogGroups = []; this.count = 0; this.error = null; this.loading = false;
     this.typeIcons = new Map(); // issue type id → saved icon path, or null (asked this session, none)
     this.setup = false; this.editing = false; this.saving = false; this.formError = null; this.savedEmail = null; this.query = "";
-    const input = (placeholder, accepts = true) => { const s = this.dictation.input({ placeholder }, accepts); s.on("submit", (_e, cx) => this.save(cx)); return s; };
+    const input = (placeholder) => { const s = InputState.new({ placeholder }); s.on("submit", (_e, cx) => this.save(cx)); return s; };
     this.site = input("https://your-company.atlassian.net");
     this.project = input("Project keys for the backlog, e.g. DA, OPS");
     this.email = input("Atlassian email");
     // ponytail: InputState has no placeholder setter, so one field per placeholder; `token` picks by savedEmail.
-    this.tokenNew = input("API token", false);
-    this.tokenKeep = input("Empty: the saved token will be used", false);
+    this.tokenNew = input("API token");
+    this.tokenKeep = input("Empty: the saved token will be used");
     this.tokenNew.set_masked(true); this.tokenKeep.set_masked(true);
     // Filters (the filter button's popover): only the active sprint (no other sprints or backlog), and the statuses
     // picked by name (none picked = all). Names, not ids: ids differ per project, names are what Jira shows.
     this.current = localStorage.getItem("current") === "1";
     this.statuses = new Set(parseList(localStorage.getItem("statuses")));
     this.filterOpen = false;
-    this.search = this.dictation.input({ placeholder: "Search by key or title" });
+    this.search = InputState.new({ placeholder: "Search by key or title" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); cx.notify(); });
     // Auto-sync is off until switched on (jira.auto = "1"); the list loads once on open either way.
     this.auto = (() => { try { return localStorage.getItem("jira.auto") === "1"; } catch { return false; } })();
@@ -770,11 +767,11 @@ export default class Jira extends View {
     const s = props().start;
     // sessions: undefined while searching; pick: the index of the session to resume, -1 = a new one.
     this.st = { ...s, mode: "worktree", git: null, sessions: undefined, pick: -1, error: null, busy: false };
-    this.stBranch = this.dictation.input({ value: s.pr?.headRefName ?? branchFor(s.key, s.summary), placeholder: "branch name" });
-    this.stBase = this.dictation.input({ value: "", placeholder: "base branch, e.g. master" });
+    this.stBranch = InputState.new({ value: s.pr?.headRefName ?? branchFor(s.key, s.summary), placeholder: "branch name" });
+    this.stBase = InputState.new({ value: "", placeholder: "base branch, e.g. master" });
     for (const i of [this.stBranch, this.stBase]) i.on("submit", (_e, cx) => this.start(cx));
     // My notes for the agent: appended to its first message (a new session) or sent as one (a resumed session).
-    this.stNote = this.dictation.textarea({ placeholder: "Notes for the agent before it starts (optional)", rows: 4 });
+    this.stNote = TextareaState.new({ placeholder: "Notes for the agent before it starts (optional)", rows: 4 });
     this.stBranch.on("change", (_e, cx) => cx.notify());
     // The repo picker: one entry per repo of every space's terminals (plus the dialog's own folder), keyed by origin.
     // The dialog's folder stands for its repo; another repo starts from the first terminal folder in it.

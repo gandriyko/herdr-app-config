@@ -1,8 +1,7 @@
-import { DictationInputs } from "./dictation-input.js";
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, HoverCard } from "gpui-base";
+import { v_flex, h_flex, Input, HoverCard, InputState } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline } from "./headline.js";
@@ -90,21 +89,9 @@ const sectionOf = (r) => (r >= 4 ? 4 : r === 2 ? 2 : 3);
 // The report is text, or (from some programs) an object with the text in it.
 const reportText = (s) => (typeof s === "string" ? s : "").replace(/^[^\p{L}\p{N}~/]+/u, "").trim();
 
-// The board is a separate mod that may be absent: say so instead of failing silently.
-function openBoard() {
-  let ok = true;
-  try {
-    ok = run("mod.open", { name: "agents-board" }) !== false;
-  } catch {
-    ok = false;
-  }
-  if (!ok) notify({ title: "Agents board isn't installed", body: "Copy mods/agents-board to use it", level: "warning" });
-}
-
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu || props()?.filterMenu) return;
-    this.dictation = new DictationInputs("agents-copy", cx);
     this.live = true;
     this.placesKey = "";
     this.folded = new Set();
@@ -131,7 +118,7 @@ export default class Agents extends View {
     this.expandBusy = false;
     this.expandAgain = false;
     this.lastMsg = null; // { address, loading?, failed?, msg } for the open card; dropped on collapse
-    this.search = this.dictation.input({ placeholder: "Search agents" });
+    this.search = InputState.new({ placeholder: "Search agents" });
     this.search.on("change", (_e, cx) => {
       this.q = this.search.value().trim().toLowerCase();
       cx.notify();
@@ -147,7 +134,6 @@ export default class Agents extends View {
   }
 
   close(cx) {
-    this.dictation?.clear();
     this.live = false;
     this.search?.release();
   }
@@ -890,7 +876,7 @@ export default class Agents extends View {
       const prog = a.program?.name ?? "";
       const pr = prFor(a);
       const jiraKey = jiraSite ? jiraFor(a) : null;
-      // Line 1 and line 2 by the rule shared with agents-board (headline.js).
+      // Line 1 and line 2 by one rule (headline.js).
       const { head, report } = headline({
         tab: tabInfo?.named ? tabInfo.name ?? "" : "",
         text: reportText(term?.report) || reportText(a.title),
@@ -1044,16 +1030,6 @@ export default class Agents extends View {
                     .tooltip(this.searchOpen ? "Close search" : "Search agents")
                     .child(svg("mods/agents-copy/search.svg").size(14)),
                 )
-                .when(!collapsed, (el) => el.child(
-                  div()
-                    .id("ag-board")
-                    .text_size(11)
-                    .text_color(t.dim)
-                    .hover((s) => s.text_color(t.foreground))
-                    .on_click(openBoard)
-                    .tooltip("Agents board (\u2318\u21e7A)")
-                    .child(svg("mods/agents-copy/columns.svg").size(14)),
-                ))
                 .child(
                   div()
                     .id("ag-filter")

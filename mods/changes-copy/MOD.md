@@ -5,9 +5,9 @@ source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/changes-cop
 install: copy the folder mods/changes-copy into ~/.config/herdr-app/mods/changes-copy
 place: none
 needs: [git, claude CLI or codex CLI or local OpenAI-compatible server (http://localhost:11434/v1 default), sh]
-shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.diff.request, branch.switched, changes-copy.nav, changes-copy.changed, changes-copy.reveal]
-reads_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.commit.gen (legacy migration), unprefixed legacy ai.* keys (migration)]
-commands: [changes-copy.paste-dictation, tab.new/tab.select/tab.rename, layout.select/layout.show, mod wb-diff (tab), mod wb-ai (window/dialog overlays)]
+shared_keys: [wb.ai.models, wb.ai.use, wb.ai.project, wb.diff.request, branch.switched, changes-copy.nav, changes-copy.changed, changes-copy.reveal]
+reads_keys: [wb.ai.models, wb.ai.use, wb.ai.project]
+commands: [tab.new/tab.select/tab.rename, layout.select/layout.show, mod wb-diff (tab), mod wb-ai (window/dialog overlays)]
 ---
 
 ## What it does
@@ -15,7 +15,7 @@ Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or
 
 ## Files
 - main.js: panel UI, git calls, watching, commit/push, diff tab opening.
-- ai.js: model registry, per-project settings, migrations, prompt running (`runModel`).
+- ai.js: model registry, per-project settings, prompt running (`runModel`).
 - changes.svg, icons/*.svg: panel icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
@@ -37,5 +37,3 @@ Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or
 - ai.js is a per-mod copy (isolation rule) of `lib/ai.js`, like wb-ai's (edit it there and run `scripts/sync-lib`); the `wb.ai.*` settings are shared on purpose with wb-ai, prs and changes-copy (documented contract, optional where read, defaults are created).
 - Git runs by itself (watch, timers) only while the window is focused; what was held back runs within 2 s of focus. After a load slower than 0.5 s, automatic refreshes wait 5× its length (at most 60 s). The commit box splitter follows the pointer outside the panel.
 - The mouse's back and forward buttons over the panel select the space's diff tab and step through the files it showed.
-
-Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

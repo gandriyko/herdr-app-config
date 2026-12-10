@@ -1,4 +1,4 @@
-// An agent card's two texts, by one rule for the agents and agents-board mods.
+// An agent card's two texts, by one rule.
 // head: the tab's name when it was given one (not the program's name or key), else the agent's
 // report or title. report: that report or title only when it says more than head. When one starts
 // with the other (a tab name cut with "…") they become one: the longer text, as head. A Jira key

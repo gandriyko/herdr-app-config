@@ -31,7 +31,6 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), mods, themes and agent s
    ```
 
 5. Optional:
-   - local dictation on macOS: ffmpeg, whisper-cpp and the models listed in [status-copy](mods/status-copy/MOD.md);
 
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 

@@ -1,4 +1,3 @@
-import { DictationInputs } from "./dictation-input.js";
 // Branch picker behind the status bar's branch (status-copy): all local branches in a tree
 // (groups by their `prefix/`), pinned and recently checked-out ones on top, a filter
 // box. A click runs `git checkout` and nothing else — spaces, tabs and terminals
@@ -6,7 +5,7 @@ import { DictationInputs } from "./dictation-input.js";
 // pinned and recent lists by themselves.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, Input, Scrollbar, InputState } from "gpui-base";
 import { props, closeOverlay, theme, spaces, panes, exec, setShared, notify, appHome } from "herdr";
 import * as fs from "fs/promises";
 
@@ -48,7 +47,6 @@ const ago = (s) => {
 
 export default class BranchPicker extends View {
   init(_props, cx) {
-    this.dictation = new DictationInputs("branch-picker", cx);
     const sp = spaces().find(s => s.id === props()?.space) ?? spaces().find(s => s.active);
     this.on = sp?.machine ?? null;
     this.folder = place(sp, panes());
@@ -65,7 +63,7 @@ export default class BranchPicker extends View {
     this.pins = [];
     this.state = {};
     this.collapsed = new Set();
-    this.input = this.dictation.input({ placeholder: "filter branches" });
+    this.input = InputState.new({ placeholder: "filter branches" });
     this.input.on("change", (_e, cx) => { this.text = this.input.value();
       // A typed filter puts the cursor on the first match that can be checked out, not on the current branch.
       const p = this.pickable();
@@ -102,7 +100,6 @@ export default class BranchPicker extends View {
   }
 
   close() {
-    this.dictation?.clear();
     closeOverlay(props()?.overlay);
   }
 

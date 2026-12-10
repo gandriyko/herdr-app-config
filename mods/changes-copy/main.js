@@ -1,8 +1,7 @@
-import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Textarea, Scrollbar, Input } from "gpui-base";
+import { v_flex, h_flex, Textarea, Scrollbar, Input, InputState, TextareaState } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window, notify, layout } from "herdr";
-import { migrate, models, modelFor, settingsFor, setUse, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
+import { ensureModels, models, modelFor, settingsFor, setUse, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
 
 // The repo's own rules for commit messages, as "### path\n<text>" blocks: tracked agent docs (CLAUDE.md, AGENTS.md,
 // .claude rules/skills/commands, .github instructions) that mention commit messages most, then CLAUDE.md.
@@ -85,11 +84,9 @@ function filesPanel(node) {
 }
 
 export default class Changes extends View {
-  close() { this.dictation?.clear(); }
 
   key() { return JSON.stringify(location(this.places)); }
   init(_props, cx) {
-    this.dictation = new DictationInputs("changes-copy", cx);
     this.places = new Map();
     // The Generate button's menu (a popup copy of this mod) draws one item: no git, no timers.
     if (props()?.menu) return;
@@ -101,13 +98,13 @@ export default class Changes extends View {
     try { if (localStorage.getItem("view") === "tree") this.view = "tree"; if (localStorage.getItem("scope") === "base") this.scope = "base"; } catch {}
     // The chosen base per repo root; none = the default (origin/HEAD, main, master).
     this.baseChoice = new Map(); this.bases = []; this.basesOpen = false;
-    this.baseInput = this.dictation.input({ placeholder: "other branch" });
+    this.baseInput = InputState.new({ placeholder: "other branch" });
     // The picker stays open after a typed branch, so "no branch X" shows where it was typed.
     this.baseInput.on("submit", (_e, cx) => { this.setBase(this.baseInput.value(), cx); this.basesOpen = true; });
     try { this.baseChoice = new Map(Object.entries(JSON.parse(localStorage.getItem("bases") || "{}"))); } catch {}
-    migrate();
+    ensureModels();
     this.message = ""; this.handle = cx.focus_handle(); this.generating = false;
-    this.input = this.dictation.textarea({ placeholder: "Commit message" });
+    this.input = TextareaState.new({ placeholder: "Commit message" });
     // The box height (px) is a splitter choice: drag the handle above it up to grow it, remembered per person.
     // The textarea is sized by this height, not by rows (a Textarea's layout height is its element's).
     this.commitH = Math.min(COMMIT_MAX, Math.max(COMMIT_MIN, Number(localStorage.getItem("commitH")) || 72));

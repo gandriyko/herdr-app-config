@@ -11,16 +11,6 @@
       "label": "Auto Title",
       "description": "Name tabs from what they are doing: agent topic, editor file, git branch, folder. While on, a background service (launchd) runs at login.",
       "default": false
-    },
-    "space_marks": {
-      "kind": "choice",
-      "label": "Space marks",
-      "description": "How spaces are marked in the sidebar.",
-      "default": "letter",
-      "choices": [
-        { "value": "color", "label": "Color" },
-        { "value": "letter", "label": "Letter" }
-      ]
     }
   },
   "children": [
@@ -47,7 +37,7 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "spaces-copy"
+                "mod": "spaces"
               },
               "size": {
                 "weight": 1

@@ -1,12 +1,11 @@
-import { DictationInputs } from "./dictation-input.js";
 // AI models window (opened from Changes → Generate ▾, a PR's ▾ menus, ...): the shared list of
 // models (add, edit, delete), in shared "wb.ai.models" (ai.js). With props {use, project, projectName}
 // it is instead that use's settings for one project: model, language, template (shared "wb.ai.project").
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, Textarea } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea, InputState, TextareaState } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme } from "herdr";
-import { migrate, models, settingsFor, setSetting, setUse, saveModel, deleteModel, describe, localModels, DEFAULTS, LANGUAGES, PROVIDERS, SUGGEST, DEFAULT_URL } from "./ai.js";
+import { ensureModels, models, settingsFor, setSetting, setUse, saveModel, deleteModel, describe, localModels, DEFAULTS, LANGUAGES, PROVIDERS, SUGGEST, DEFAULT_URL } from "./ai.js";
 
 // history: the history mod's AI mode; only a model (it answers in the question's language, no template).
 const USE_TITLE = { commit: "Commit message", review: "AI review", mr: "MR description", history: "History AI" };
@@ -19,24 +18,22 @@ const openDefaults = (use) => openOverlay({ mod: "wb-ai", kind: "dialog", width:
 const inherited = (use, project) => { if (project === "*") return DEFAULTS[use]; const t = settingsFor(use, "*").template; return t || DEFAULTS[use]; };
 
 export default class AiModels extends View {
-  close() { this.dictation?.clear(); }
 
   init(_props, cx) {
-    this.dictation = new DictationInputs("wb-ai", cx);
-    migrate();
+    ensureModels();
     this.edit = null; // the model being added / edited: { id?, provider }
     this.drop = false; // the model dropdown of the settings dialog is open
     this.localModels = []; this.modelsError = null; this.modelsLoading = false;
-    const input = (placeholder) => this.dictation.input({ placeholder });
+    const input = (placeholder) => InputState.new({ placeholder });
     this.nameI = input("Name, e.g. Claude Opus"); this.cmdI = input("command"); this.argsI = input("args");
     this.modelI = input("model (empty: CLI default)"); this.urlI = input(DEFAULT_URL);
     this.urlI.on("submit", (_e, cx) => this.loadLocal(cx));
     // Settings dialog (props.use): the template and language of one use in one project, saved as typed.
     const { use, project } = props() ?? {};
     if (use) {
-      this.langI = this.dictation.input({ placeholder: "Another language…" });
+      this.langI = InputState.new({ placeholder: "Another language…" });
       this.langI.on("change", () => { const v = this.langI.value().trim(); setSetting(use, project, { language: v }); });
-      this.template = this.dictation.textarea({ placeholder: DEFAULTS[use], rows: 6 });
+      this.template = TextareaState.new({ placeholder: DEFAULTS[use], rows: 6 });
       this.template.set_value(settingsFor(use, project).template);
       const keep = () => { const v = this.template.value().trim(); setSetting(use, project, { template: v === inherited(use, project) ? "" : v }); };
       this.template.on("blur", (_e, cx) => { keep(); cx.notify(); });

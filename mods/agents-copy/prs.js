@@ -1,4 +1,3 @@
-// Copy of lib/prs.js (agents-copy, agents-board): edit lib/prs.js, then run scripts/sync-lib.
 // Open PRs per repo through gh, and the Jira keys that pick an agent's PR. Pure helpers: the instance
 // keeps the state from newPrState().
 

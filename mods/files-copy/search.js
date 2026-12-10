@@ -2,7 +2,7 @@
 // Files. rg (else grep), with match case, whole word, regex, Include and Exclude globs. A hit opens in the space's one
 // file viewer (openFile), replacing the file shown there.
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, Input, v_virtual_list, VirtualListScrollHandle, Scrollbar, InputState } from "gpui-base";
 import { spaces, exec, watchFolder, theme, shared, window } from "herdr";
 import { findRegex } from "./find.js";
 import { openFile } from "./open.js";
@@ -35,13 +35,13 @@ export function parseGrep(out, re) {
 }
 
 export class SearchView {
-  constructor(dictation) {
+  constructor() {
     this.root = null; this.on = null;
     let o = {}; try { o = JSON.parse(localStorage.getItem(OPTS) ?? "{}"); } catch {}
     this.o = { case: Boolean(o.case), word: Boolean(o.word), regex: Boolean(o.regex) };
-    this.query = dictation.input({ placeholder: "Search in files" });
-    this.include = dictation.input({ placeholder: "Include: *.py, src/**" });
-    this.exclude = dictation.input({ placeholder: "Exclude: tests, *.min.js" });
+    this.query = InputState.new({ placeholder: "Search in files" });
+    this.include = InputState.new({ placeholder: "Include: *.py, src/**" });
+    this.exclude = InputState.new({ placeholder: "Exclude: tests, *.min.js" });
     for (const s of [this.query, this.include, this.exclude]) s.on("change", (_e, cx) => { if (this.restoring) return; this.cur = null; this.schedule(cx); });
     this.query.on("submit", (_e, cx) => this.open(this.cur ?? 0, cx));
     // res = { key, list, capped, error? }: the last answer stays on screen while a new one runs. One search at a time.

@@ -1,6 +1,5 @@
-import { DictationInputs } from "./dictation-input.js";
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, TextView, Input } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, TextView, Input, InputState } from "gpui-base";
 import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared, window, setShared, layoutOptions } from "herdr";
 import { modelFor, runModel, describe, USE, PROJECT } from "./ai.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
@@ -269,10 +268,8 @@ const day = (iso, time = false) => {
 };
 
 export default class History extends View {
-  close() { this.dictation?.clear(); }
 
   init(_props, cx) {
-    this.dictation = new DictationInputs("history", cx);
     this.bin = BIN; this.found = false;
     // Conversations drawn as GitHub does. No pictures: a transcript is agent output, and fetching its URLs
     // could send data out. Links open only with ⌘ held (see detail).
@@ -303,11 +300,11 @@ export default class History extends View {
     const scope = localStorage.getItem("scope");
     this.scope = scope === "title" || scope === "ai" ? scope : "both";
     this.ai = null; this.aiSeq = 0; // { q, loading, answer, sessions, error, cost, turns } of the last question
-    this.question = this.dictation.input({ placeholder: "Ask about past sessions, press Enter" });
+    this.question = InputState.new({ placeholder: "Ask about past sessions, press Enter" });
     this.question.on("submit", (_e, cx) => this.ask(cx));
     this.where = undefined; // the folder the results were asked for; render re-asks when the space moves
     // Opened as a dialog with props().query (the jira mod passes a task key): start with that search.
-    this.search = this.dictation.input({ value: String(props()?.query ?? ""), placeholder: "Search sessions" });
+    this.search = InputState.new({ value: String(props()?.query ?? ""), placeholder: "Search sessions" });
     this.search.on("change", (_e, cx) => {
       const seq = ++this.seq;
       cx.timer.after(250, (cx) => { if (seq === this.seq) this.find(cx); });

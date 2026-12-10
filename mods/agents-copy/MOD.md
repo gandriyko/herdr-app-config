@@ -7,7 +7,7 @@ place: none
 needs: [gh, git, hc]
 shared_keys: [agents-copy.sort, agents-copy.filter, agents-copy.remind]
 reads_keys: [agents.sort (legacy fallback for agents-copy.sort), sidebar.width, sidebar.collapsed, jira.settings (site for the Jira chip, project for keys in agent texts; optional)]
-commands: [agents-copy.paste-dictation, pane.focus, terminal.pin, terminal.peek, terminal.keep, layout.resize, mod.open agents-copy (its own sort and filter popups), mod.open agents-board (header button)]
+commands: [pane.focus, terminal.pin, terminal.peek, terminal.keep, layout.resize, mod.open agents-copy (its own sort and filter popups)]
 ---
 
 ## What it does
@@ -27,12 +27,12 @@ Lists agents like the shipped `agents` panel, in Priority or Grouped by space, w
 
 ## Files
 - main.js: the view, popups, reminders.
-- prs.js: gh PR lookups and Jira key helpers (state is kept by the view instance). Copy of `lib/prs.js`; edit it there and run `scripts/sync-lib`.
-- headline.js: the rule for a card's line 1 and line 2, shared with agents-board. Copy of `lib/headline.js`; edit it there and run `scripts/sync-lib`.
-- card.js: card pieces shared with agents-board (time in state, program icon, status glyph, PR colours, PR filter choices). Copy of `lib/card.js`; edit it there and run `scripts/sync-lib`.
-- asking.js: the asking detector and its read queue. Copy of `lib/asking.js`; edit it there and run `scripts/sync-lib`.
+- prs.js: gh PR lookups and Jira key helpers (state is kept by the view instance).
+- headline.js: the rule for a card's line 1 and line 2.
+- card.js: card pieces (time in state, program icon, status glyph, PR colours, PR filter choices).
+- asking.js: the asking detector and its read queue.
 - last.js: pure parser of the last message on a screen, for the eye button.
-- check.svg, eye.svg, search.svg, columns.svg, chevron-down.svg, chevron-right.svg, clock.svg, filter.svg, layers.svg, pin.svg, pin-off.svg, spinner.svg, x.svg: icons.
+- check.svg, eye.svg, search.svg, chevron-down.svg, chevron-right.svg, clock.svg, filter.svg, layers.svg, pin.svg, pin-off.svg, spinner.svg, x.svg: icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
@@ -43,10 +43,6 @@ Lists agents like the shipped `agents` panel, in Priority or Grouped by space, w
 ## Notes
 Asking detection: Claude Code reports `blocked` only for tool-permission prompts, so a menu of its own ("Enter to confirm", "Esc to cancel", a `❯ 1.` selector, `(y/n)`) shows as done/idle. Only choice menus count; a reply that merely ends in `?` does not. A footer phrase must start its line or follow a `·`, and a y/n marker must end its line, so a reply that quotes "(Y/N)" mid-sentence doesn't count. For each done/idle agent the mod runs `hc read <address>` (the screen only) and matches the last 14 lines above the input box for a menu. It reads again when the key `(address, turn, status, title)` changes: a new turn, done turning idle (the person looked at it, e.g. after dismissing a menu), or a new terminal title. The answer is kept per address (map capped at 200, dropped for agents that are gone, cleared when the agent works or is blocked). One read at a time; nothing on a timer; a redraw only when an agent's asking state changes.
 
-The columns button in the header (hidden in rail mode) opens the `agents-board` mod with `mod.open`. If that mod isn't installed it shows a warning toast; everything else works without it.
-
 Cloned from agents 0.1.15.
 
-PR lookups: each cwd is resolved once to its git common dir (cache capped at 200), so worktrees share one `gh api graphql --cache 55s` call (open PRs, first 100: number, head branch, head commit's check rollup state; 15 s timeout). gh's disk cache is keyed by the request, so agents-board, with the same prs.js, shares the answer. One gh call runs at a time; a request meanwhile makes one more pass. gh is asked only for feature branches and Jira keys agents name (the PR of a key is matched in the same answer, by a branch holding the key; a repo with keys only, e.g. on its default branch, is asked on the same schedule): the default branch (`git symbolic-ref --quiet --short refs/remotes/origin/HEAD`, re-read every 30 min; without it `main` and `master`), a null branch and a detached HEAD are never asked, and a repo with none of them left gets no gh call. A feature branch not asked about yet is asked at once, then the repo every 5 min while none of them has an open PR, every 60 s while one has (5 min after a failure, keeping the last good answer). When an agent without a PR chip stops working (it may have just opened a PR), its repo is asked at once and once more 60 s later (gh's 55 s cache can hand the first ask the old answer), so a new PR shows within about 60 s. Agents of one repo stopping in the same minute share one recheck (it moves to 60 s after the last of them). If gh is missing or not logged in, chips disappear and it retries only every 10 minutes. At most 30 repos are cached; only number and checks state are kept. Redraws only when the PR map changes. The existing 30 s timer drives ticks and reminders; no other timers.
-
-Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.
+PR lookups: each cwd is resolved once to its git common dir (cache capped at 200), so worktrees share one `gh api graphql --cache 55s` call (open PRs, first 100: number, head branch, head commit's check rollup state; 15 s timeout). One gh call runs at a time; a request meanwhile makes one more pass. gh is asked only for feature branches and Jira keys agents name (the PR of a key is matched in the same answer, by a branch holding the key; a repo with keys only, e.g. on its default branch, is asked on the same schedule): the default branch (`git symbolic-ref --quiet --short refs/remotes/origin/HEAD`, re-read every 30 min; without it `main` and `master`), a null branch and a detached HEAD are never asked, and a repo with none of them left gets no gh call. A feature branch not asked about yet is asked at once, then the repo every 5 min while none of them has an open PR, every 60 s while one has (5 min after a failure, keeping the last good answer). When an agent without a PR chip stops working (it may have just opened a PR), its repo is asked at once and once more 60 s later (gh's 55 s cache can hand the first ask the old answer), so a new PR shows within about 60 s. Agents of one repo stopping in the same minute share one recheck (it moves to 60 s after the last of them). If gh is missing or not logged in, chips disappear and it retries only every 10 minutes. At most 30 repos are cached; only number and checks state are kept. Redraws only when the PR map changes. The existing 30 s timer drives ticks and reminders; no other timers.

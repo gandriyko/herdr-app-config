@@ -7,7 +7,7 @@ place: none
 needs: [human-history (with `mcp` and its `query` tool for AI mode), hc (highlight of the focused agent's session; optional), claude or codex (AI mode only), sh, env, open, git, test, wb-ai mod (optional, to pick the AI mode model)]
 shared_keys: [history.nav]
 reads_keys: [wb.ai.models, wb.ai.use, wb.ai.project (via ai.js, written by wb-ai; optional)]
-commands: [history.paste-dictation, tab.new (resume a session; open a conversation), tab.close, pane.close (the conversation shown before), pane.focus and terminal.paste (To agent)]
+commands: [tab.new (resume a session; open a conversation), tab.close, pane.close (the conversation shown before), pane.focus and terminal.paste (To agent)]
 ---
 
 ## What it does
@@ -39,5 +39,3 @@ AI mode (the sparkles button next to the search scope): a separate box takes a q
 - Text selected in a conversation shows a "To agent" button in the header: it copies the text and pastes it into the input of the space's most recently active agent that is not blocked, without Enter (it replaces the clipboard).
 - While the window is not visible, the timers wait; a missed re-index runs when it is back.
 - The mouse's back and forward buttons (over the panel or the conversation tab) step through the conversations opened in this space (the last 20, `history.nav`). Back with no earlier conversation closes the conversation tab (not the space's only tab). With the tab closed, forward reopens the last one.
-
-Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.

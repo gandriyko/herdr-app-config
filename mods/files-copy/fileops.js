@@ -1,7 +1,7 @@
 // New File / Folder, Rename and Move to Trash from the right-click menu (copy.js): a dialog of this mod with props { fileop }, and the
 // shared record of what changed, read by the panel and the file tab.
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Input } from "gpui-base";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { openOverlay, closeOverlay, theme, exec, shared, setShared, notify } from "herdr";
 
 // [{ on, from, to (null: moved to the Trash), ts } | { on, made, dir, ts }], full paths; the last 20, so a hidden viewer
@@ -50,12 +50,12 @@ export async function duplicate({ full, name, dir, on }) {
 }
 
 export class FileDialog {
-  constructor(p, dictation, cx) {
+  constructor(p, cx) {
     this.overlay = p.overlay; this.op = p.fileop; this.busy = false; this.error = null;
     this.handle = cx.focus_handle();
     if (this.op.kind === "delete") { this.handle.focus(); return; }
     const { name, dir } = this.op, dot = name.lastIndexOf(".");
-    this.input = dictation.input({ value: name });
+    this.input = InputState.new({ value: name });
     this.input.set_selected_range({ start: 0, end: !dir && dot > 0 ? dot : name.length });
     this.input.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.submit(cx));

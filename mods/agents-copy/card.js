@@ -1,4 +1,3 @@
-// Copy of lib/card.js (agents-copy, agents-board): edit lib/card.js, then run scripts/sync-lib.
 // Pieces of an agent card: time in state, program icon, status glyph, PR colours and filters.
 import { div, svg, image } from "gpui-kit";
 

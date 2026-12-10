@@ -1,8 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, focused, nextCommand, notify } from "herdr";
+import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder } from "herdr";
 
-import { Voice } from "./voice.js";
 import { formatShortcut } from "./shortcut.js";
 
 // Keep the computer awake; the display may still sleep. macOS: `caffeinate -ims` (no idle, disk or on-power sleep);
@@ -13,20 +12,8 @@ const KEEPERS = {
 };
 // The choice is shared state, so the menu popup (another copy of this mod) and the bar agree:
 // { mode: "off" | "agents" | "timed", until } — "agents": while any agent is working; "timed": until `until` (ms).
-const DICTATION_LABELS = {
-  starting: "Starting microphone…",
-  recording: "Recording",
-  recognizing: "Transcribing…",
-  empty: "No speech detected",
-  microphoneError: "Could not start microphone",
-  recognitionError: "Could not transcribe speech",
-  setup: "Dictation needs setup",
-};
-const DICTATION_RESULTS = new Set(["empty", "microphoneError", "recognitionError", "setup"]);
 const AWAKE = "status-copy.awake";
 const AWAKE_MENU = { width: 230, height: 204 };
-const VOICE_SETUP = { width: 600, height: 520 };
-const VOICE_READY = "status-copy.voiceReady"; // ms: the setup popup found dictation installed; the bar checks again
 const AGENT_SPAN = 600; // s: one caffeinate in "agents" mode; a fresh one replaces it a minute before it ends
 const awakeChoice = () => shared(AWAKE) ?? { mode: "off" };
 const left = (until) => {
@@ -52,27 +39,8 @@ const REFS = /(^|\/)(HEAD|packed-refs)$|\/refs\/(heads|remotes)\//;
 
 export default class WorkspaceStatus extends View {
   init(_props, cx) {
-    this.menu = props()?.overlay ?? null; // opened as a popup: the keep-awake menu or the dictation setup, no git, no caffeinate
-    if (this.menu) {
-      const miss = props()?.voiceSetup;
-      if (miss) {
-        // The setup popup: tells the bar through VOICE_READY once a check finds everything installed.
-        this.voice = new Voice({ onText() {}, onStatus() {}, onReady: () => setShared(VOICE_READY, Date.now()) }, cx);
-        this.voice.setup = new Set(miss);
-      }
-      return;
-    }
-    this.dictationStatus = null;
-    // Dictation is off by default (BarKit dictates system-wide); a right click on the mic turns it on or off.
-    // Off: no Voice, so no install check and no recording.
-    this.voice = null;
-    let on = false; try { on = localStorage.getItem("dictationOn") === "1"; } catch {}
-    if (on) this.setDictation(true, cx);
-    cx.spawn(async (cx) => {
-      for (;;) {
-        if (await nextCommand() === "dictate" && this.voice) this.toggleDictation(cx);
-      }
-    });
+    this.menu = props()?.overlay ?? null; // opened as the keep-awake menu popup: no git, no caffeinate
+    if (this.menu) return;
     // The caffeinate this bar runs: { pid, ends (ms) }. One left by a reload or crash is ended first.
     this.caff = null; this.label = null;
     let old = null; try { old = localStorage.getItem("caffPid"); } catch {}
@@ -90,11 +58,8 @@ export default class WorkspaceStatus extends View {
     // ponytail: a 1 s compare of a string and a number, no exec unless something changed.
     // One git at a time, and a place is asked again only 30 s after the last ask, answered or not:
     // a hung or failing git (an unreachable machine) must not start a new one every second.
-    this.voiceReadySeen = shared(VOICE_READY) ?? 0;
     const tick = (cx) => {
       this.awake(cx); // runs unseen too: caffeinate matters most with the display off
-      const ready = shared(VOICE_READY) ?? 0;
-      if (ready !== this.voiceReadySeen) { this.voiceReadySeen = ready; this.voice?.check(cx, true); }
       if (this.asking || window()?.visible === false) return;
       const key = keyOf(spaces().find(p => p.active), panes());
       if (!JSON.parse(key)[1]) return;
@@ -135,119 +100,7 @@ export default class WorkspaceStatus extends View {
     });
   }
 
-  setDictation(on, cx) {
-    try { on ? localStorage.setItem("dictationOn", "1") : localStorage.removeItem("dictationOn"); } catch {}
-    if (on && !this.voice) {
-      this.voice = new Voice({
-        onText: (text, cx) => this.pasteDictation(text, cx),
-        onStatus: (phase, cx, level) => this.showDictation(phase, cx, level),
-      }, cx);
-    } else if (!on && this.voice) {
-      this.voice.close(); // a running recording stops; its task finds a newer gen and only removes its files
-      this.voice = null;
-      this.dictationStatus = null;
-    }
-    cx.notify();
-  }
-
-  toggleDictation(cx) {
-    if (!this.voice || this.voice.state === "busy") return;
-    if (this.voice.state === "rec") { this.voice.stop(cx); return; }
-    this.startDictation(cx);
-  }
-
-  startDictation(cx) {
-    if (this.voice.state) return;
-    const target = focused();
-    // Contract with dictation-input.js: a native field can own focus while focused() reports the terminal.
-    this.dictationInput = shared("status-copy.inputFocus") ?? null;
-    if (this.dictationInput && !this.dictationInput.accepts) {
-      notify({ title: "Dictation", body: "Dictation is unavailable in this field.", level: "warning" });
-      return;
-    }
-    if (!this.dictationInput && target?.terminal && agents().some(a => a.address === (target.shown ?? target.terminal) && a.status === "blocked")) {
-      notify({ title: "Dictation", body: "The terminal is awaiting a decision.", level: "warning" });
-      return;
-    }
-    this.dictationTarget = target;
-    this.voice.start(cx);
-  }
-
-  showDictation(phase, cx, level = 0) {
-    if (this.dictationStatus?.phase === (phase ?? undefined) &&
-        (this.dictationStatus?.level ?? 0) === level) return;
-    const status = phase ? { phase, level } : null;
-    this.dictationStatus = status;
-    cx.notify();
-    if (DICTATION_RESULTS.has(phase)) {
-      cx.timer.after(2400, (cx) => {
-        if (this.dictationStatus === status) this.showDictation(null, cx);
-      });
-    }
-  }
-
-  dictationIndicator(t) {
-    const { phase, level } = this.dictationStatus;
-    const recording = phase === "recording";
-    const color = recording ? t.ansi1 : DICTATION_RESULTS.has(phase) ? t.blocked : t.accent;
-    const meter = h_flex().gap(2).items_center().h(16);
-    if (recording) {
-      for (let i = 0; i < 8; i++) {
-        meter.child(div().w(3).h(4 + i * 1.5).rounded(1).bg(i < level ? color : t.border));
-      }
-    }
-    return h_flex().id("dictation-status").h(20).gap(6).items_center().text_color(t.foreground)
-      .when(!DICTATION_RESULTS.has(phase), el => el.cursor_pointer().tooltip("Cancel dictation")
-        .on_click((_e, cx) => this.voice.cancel(cx)))
-      .child(div().id("dictation-dot").size(7).rounded(4).bg(color)
-        .when(recording, dot => dot.loop("opacity", { from: 1, to: 0.2, period: 1000 })))
-      .child(DICTATION_LABELS[phase])
-      .when(recording, el => el.child(meter));
-  }
-
-  micButton(t) {
-    const on = Boolean(this.voice), recording = this.voice?.state === "rec";
-    return h_flex().id("dictation-mic").h(20).w(24).items_center().justify_center().rounded(5).cursor_pointer()
-      .text_color(recording ? t.ansi1 : t.muted).hover(s => s.bg(t.hover))
-      .tooltip(!on ? "Dictation is off — right-click to turn it on"
-        : recording ? "Stop recording and transcribe" : "Start Whisper dictation — right-click to turn it off")
-      .on_mouse_down("left", (_e, cx) => {
-        cx.stop_propagation();
-        this.toggleDictation(cx);
-      })
-      .on_mouse_down("right", (_e, cx) => {
-        cx.stop_propagation();
-        this.setDictation(!on, cx);
-      })
-      .child(svg(`mods/status-copy/icons/${on ? "mic" : "mic-off"}.svg`).size(13));
-  }
-
-  pasteDictation(text, cx) {
-    const target = this.dictationTarget;
-    const current = focused();
-    const input = shared("status-copy.inputFocus");
-    cx.write_to_clipboard(text);
-    if (this.dictationInput || input) {
-      if (window()?.active && input?.accepts && input.id === this.dictationInput?.id) {
-        setShared("status-copy.dictationTarget", input.id);
-        run(`${input.mod}.paste-dictation`);
-      } else {
-        notify({ title: "Dictation copied", body: "The focused field changed. Paste to insert the text." });
-      }
-      return;
-    }
-    if (!window()?.active || current?.space !== target?.space || current?.tab !== target?.tab ||
-        current?.pane !== target?.pane || current?.terminal !== target?.terminal || current?.shown !== target?.shown ||
-        (current?.terminal && agents().some(a => a.address === (current.shown ?? current.terminal) && a.status === "blocked"))) {
-      notify({ title: "Dictation copied", body: "Focus changed or the terminal is awaiting a decision. Paste to insert the text." });
-      return;
-    }
-    if (current?.terminal) run("terminal.paste");
-    else notify({ title: "Dictation copied", body: "Paste to insert the text into this field." });
-  }
-
   async close() {
-    await this.voice?.close();
     this.watchGen = (this.watchGen ?? 0) + 1;
     if (this.caff) await stop(this.caff.pid);
   }
@@ -284,14 +137,6 @@ export default class WorkspaceStatus extends View {
       .child(div().h(1).mx(4).my(2).bg(t.border))
       .children([1, 2, 3, 5].map(hours))
       .when(c.mode === "timed", (el) => el.child(div().px(8).pt(2).text_size(10).text_color(t.dim).child(`${left(c.until)} left`)));
-  }
-
-  // The dictation setup popup: the steps for what is missing; once a check finds everything, a ready line.
-  setupView() {
-    const t = theme();
-    return v_flex().id("voice-setup").size_full().overflow_y_scroll().bg(t.popover)
-      .child(this.voice.setup ? this.voice.setupCard(t, () => closeOverlay(this.menu))
-        : div().p(12).text_size(13).text_color(t.foreground).child("Dictation is ready. Click the mic in the status bar to record."));
   }
 
   // One place's branch and ahead/behind, read-only (no index writes, no locks:
@@ -373,7 +218,7 @@ export default class WorkspaceStatus extends View {
   }
 
   render() {
-    if (this.menu) return this.voice ? this.setupView() : this.menuView();
+    if (this.menu) return this.menuView();
     const t = theme();
     const space = spaces().find(s => s.active);
     const list = agents();
@@ -386,17 +231,7 @@ export default class WorkspaceStatus extends View {
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agent${list.length === 1 ? "" : "s"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
-      .when(Boolean(this.voice?.setup), el => el.child(div().id("dictation-setup").cursor_pointer()
-        .tooltip("Click for the setup steps")
-        .on_mouse_down("left", (e, cx) => {
-          cx.stop_propagation();
-          openOverlay({ mod: "status-copy", kind: "popup", ...VOICE_SETUP, props: { voiceSetup: [...this.voice.setup] },
-            at: { x: Math.max(8, e.position.x - VOICE_SETUP.width + 80), y: Math.max(8, e.position.y - VOICE_SETUP.height - 14) } });
-        })
-        .child("Dictation needs setup")))
-      .when(Boolean(this.dictationStatus), el => el.child(this.dictationIndicator(t)))
-      .child(h_flex().gap(2).items_center().child(this.micButton(t))
-        .when(Boolean(this.keeper), el => el.child(this.awakeButton(t))))
+      .when(Boolean(this.keeper), el => el.child(this.awakeButton(t)))
       .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
   }
 }

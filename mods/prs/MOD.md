@@ -5,9 +5,9 @@ source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/prs
 install: copy the folder mods/prs into ~/.config/herdr-app/mods/prs
 place: none
 needs: [gh, git, an agent from knownAgents() (default claude), sh and curl (pictures in Markdown), claude CLI (optional), codex CLI (optional), local OpenAI-compatible server (optional), open (macOS)]
-shared_keys: [prs.changed, prs.refreshed ({ts}: a Refresh replaced gh's cached PR list), wb.ai.models, wb.ai.use, wb.ai.project, wb.ai.localMigrated, wb.ai.projectMigrated, wb.<key> (migration copy)]
-reads_keys: [jira.refreshed (optional: the jira mod's Refresh; a plain poll then shows gh's fresh cache), wb.ai.models, wb.ai.use, wb.ai.project, wb.commit.gen (legacy migration), unprefixed legacy ai.* keys (migration)]
-commands: [prs.paste-dictation, mod.open jira (Start session dialog, optional), space.new, space.select, mod.open prs (dialog for PR detail and create), mod.open wb-ai (model settings: dialog and window), pane.focus and terminal.paste (To agent)]
+shared_keys: [prs.changed, prs.refreshed ({ts}: a Refresh replaced gh's cached PR list), wb.ai.models, wb.ai.use, wb.ai.project]
+reads_keys: [jira.refreshed (optional: the jira mod's Refresh; a plain poll then shows gh's fresh cache), wb.ai.models, wb.ai.use, wb.ai.project]
+commands: [mod.open jira (Start session dialog, optional), space.new, space.select, mod.open prs (dialog for PR detail and create), mod.open wb-ai (model settings: dialog and window), pane.focus and terminal.paste (To agent)]
 ---
 
 ## What it does
@@ -38,5 +38,3 @@ Polls gh every 2 min only when auto is switched on (off by default) and the pane
 - Text selected in a PR's description or comments shows a "To agent" button in the dialog: it closes the dialog, copies the text and pastes it into the input of the space's most recently active agent that is not blocked, without Enter.
 - While the window is not visible, nothing is polled; it catches up when it is back.
 - Mouse back closes the PR dialog; mouse forward over the panel opens the last viewed PR again.
-
-Text inputs use the shared dictation helper to insert at the cursor from the status bar or F5.
