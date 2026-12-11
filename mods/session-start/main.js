@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, Textarea, Popup, InputState, TextareaState } from "gpui-base";
 import { exec, theme, shared, spaces, panes, run, knownAgents, props, closeOverlay, notify, layoutOptions } from "herdr";
+import { leaveBackground } from "./claude-bg.js";
 
 // The "Start session" dialog: start an agent on a task (a Jira issue, a PR, any key + title) in a new worktree or
 // the current folder, as a new session or a past one resumed. Opened by other mods (jira, prs) with
@@ -65,7 +66,7 @@ const existingTask = ({ key, summary, description, branch, pr }) =>
 // How each agent reopens a session: human-history's table (src/resume.rs).
 const RESUME = {
   claude: (id) => ["claude", "--resume", id],
-  codex: (id) => ["codex", "resume", id],
+  codex: (id) => ["codex", "resume", "--no-daemon", id], // as Herdr starts codex: the shared daemon runs outside Herdr
   opencode: (id) => ["opencode", "--session", id],
   copilot: (id) => ["copilot", `--resume=${id}`],
   pi: (id) => ["pi", "--session", id],
@@ -334,6 +335,8 @@ export default class SessionStart extends View {
         let launch = null;
         if (past) {
           // A session that can't be resumed is an error in the dialog, never a silent new session.
+          const bg = past.agent === "claude" && !st.on ? await leaveBackground(past.session_id) : null;
+          if (bg) throw new Error(`${bg.title}. ${bg.body}`);
           const argv = await resumeArgv(past, folder);
           if (!argv) throw new Error(`Can't resume "${past.title || past.session_id}": its conversation file wasn't copied into this folder's project; pick New session`);
           launch = { name, argv, ...(note ? { task: note } : {}) };

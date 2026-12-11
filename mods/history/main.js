@@ -3,6 +3,7 @@ import { v_flex, h_flex, Scrollbar, TextView, Input, InputState } from "gpui-bas
 import { exec, home, theme, spaces, panes, focused, readTextFile, run, notify, props, closeOverlay, openOverlay, shared, window, setShared, layoutOptions } from "herdr";
 import { modelFor, runModel, describe, USE, PROJECT } from "./ai.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
+import { leaveBackground } from "./claude-bg.js";
 
 // Past agent sessions (Claude, Codex, OpenCode, ...) from human-history (`human-history`, github.com/gandriyko/human-history).
 // Typing searches prompts and answers; an empty query lists the latest sessions. Results are limited to the
@@ -15,7 +16,7 @@ const PAGE = 30; // messages rendered per "Show more": long sessions have hundre
 // ponytail: a Hermes session from a profile database also needs `-p <profile>`; add it if one shows up.
 const RESUME = {
   claude: (id) => ["claude", "--resume", id],
-  codex: (id) => ["codex", "resume", id],
+  codex: (id) => ["codex", "resume", "--no-daemon", id], // as Herdr starts codex: the shared daemon runs outside Herdr
   opencode: (id) => ["opencode", "--session", id],
   copilot: (id) => ["copilot", `--resume=${id}`], // the value is optional: `--resume <id>` may not bind
   pi: (id) => ["pi", "--session", id],
@@ -137,6 +138,8 @@ async function resume(s) {
     notify({ title: "Resumed in the main checkout", body: `${folder} is gone; opened in ${moved}. Its uncommitted changes are lost.` });
     folder = moved;
   }
+  const bg = s.agent === "claude" ? await leaveBackground(s.session_id) : null;
+  if (bg) { notify({ ...bg, level: "error" }); return false; }
   // Named after the session: an unnamed tab shows its number until the agent sets a terminal title, if ever.
   // With the layout option `auto_title` (mod auto-title, optional) its service names the tab instead, and a
   // name given here would read to it as the user's, so the tab stays unnamed.
