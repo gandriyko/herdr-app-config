@@ -1,36 +1,11 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, ScrollHandle, v_flex } from "gpui-base";
 import { closeOverlay, exec, focused, notify, openOverlay, props, terminalRows, terminals, theme } from "herdr";
-
-const efforts = [
-  ["low", "Low"],
-  ["medium", "Medium"],
-  ["high", "High"],
-  ["xhigh", "XHigh"],
-  ["max", "Max"],
-];
+import { effortLevels, findModel, loadCatalog } from "./catalog.js";
 
 const clients = {
-  codex: {
-    name: "Codex",
-    effortCommand: level => `/model --reasoning=${level}`,
-    models: [
-      ["gpt-6.2-sol", "GPT-6.2 Sol"],
-      ["gpt-6.2-astra", "GPT-6.2 Astra"],
-      ["gpt-6.1-terra", "GPT-6.1 Terra"],
-      ["gpt-6-luna", "GPT-6 Luna"],
-    ],
-  },
-  claude: {
-    name: "Claude Code",
-    effortCommand: level => `/effort ${level}`,
-    models: [
-      ["opus", "Opus"],
-      ["sonnet", "Sonnet"],
-      ["haiku", "Haiku"],
-      ["fable", "Fable"],
-    ],
-  },
+  codex: { name: "Codex", effortCommand: level => `/model --reasoning=${level}` },
+  claude: { name: "Claude Code", effortCommand: level => `/effort ${level}` },
 };
 
 const sections = { model: "Model", effort: "Effort" };
@@ -40,7 +15,13 @@ function ready(terminal) {
   return terminal?.status === "idle" || terminal?.status === "done";
 }
 
-function currentSettings(target) {
+const effortLabel = level => level === "xhigh" ? "XHigh" : level.charAt(0).toUpperCase() + level.slice(1);
+
+// The machine of a terminal address ("machine/t1"); undefined = this computer.
+const machineOf = address => address.includes("/") ? address.slice(0, address.lastIndexOf("/")) : undefined;
+
+// The model name and effort as the agent's status line shows them.
+function shownSettings(target) {
   const snapshot = terminalRows(target.address, 0, 0);
   if (!snapshot) return {};
   const screen = terminalRows(target.address, Math.max(0, snapshot.total - 8), 8);
@@ -48,14 +29,9 @@ function currentSettings(target) {
   for (const row of screen.rows) {
     const text = row.cells.map(cell => cell.text).join("").trim();
     const match = target.program.key === "codex"
-      ? text.match(/(?:^| · )(GPT-[^·]+) · (low|medium|high|xhigh|max)\s*$/i)
-      : text.match(/󰚩\s+(?:[^()]+?\s+\(?)?(Opus|Sonnet|Haiku|Fable)(?:\s+[\d.]+)?(?:\s+\([^)]*\))?\)?\s+󰧑\s+(low|medium|high|xhigh|max)\s*$/i);
-    if (match) {
-      return {
-        model: match[1].trim().toLowerCase().replace(/\s+/g, "-"),
-        effort: match[2].toLowerCase(),
-      };
-    }
+      ? text.match(/(?:^| · )(GPT-[^·]+) · ([a-z]+)\s*$/i)
+      : text.match(/󰚩\s+(.+?)\s+󰧑\s+([a-z]+)\s*$/i);
+    if (match) return { model: match[1].trim(), effort: match[2].toLowerCase() };
   }
   return {};
 }
@@ -81,22 +57,70 @@ export default class EffortPicker extends View {
     this.client = Object.hasOwn(clients, this.target?.program?.key)
       ? clients[this.target.program.key]
       : null;
-    this.current = this.client ? currentSettings(this.target) : {};
+    this.shown = this.client ? shownSettings(this.target) : {};
     this.section = "model";
     this.picked = false;
     this.selected = 0;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    this.scroll = ScrollHandle.new();
+    if (this.client) this.openCatalog(cx);
+  }
+
+  // Shows the CLI's last answer at once and asks the CLI again behind it.
+  openCatalog(cx) {
+    const program = this.target.program.key;
+    const machine = machineOf(this.target.address);
+    const key = `catalog:${machine ?? ""}:${program}`;
+    let saved = null;
+    try { saved = localStorage.getItem(key); this.setCatalog(JSON.parse(saved)); } catch { this.setCatalog(null); }
+    this.loading = true;
+    let changed = !this.catalog; // without a list, the "Asking…" line has to go either way
+    cx.spawn(async (cx) => {
+      try {
+        const catalog = await loadCatalog(program, machine);
+        const text = JSON.stringify(catalog);
+        if (text !== saved) {
+          changed = true;
+          this.setCatalog(catalog);
+          try { localStorage.setItem(key, text); } catch {}
+        }
+      } catch (error) {
+        console.log(`effort-picker: ${program} models: ${error?.message ?? error}`);
+      }
+      this.loading = false;
+      if (changed) cx.notify();
+    });
+  }
+
+  setCatalog(catalog) {
+    const value = this.catalog ? this.choices()[this.selected]?.[0] : undefined;
+    this.catalog = catalog;
+    const model = findModel(catalog, this.shown.model);
+    this.current = { model: model?.value, effort: this.shown.effort };
+    this.efforts = effortLevels(catalog, model).map(level => [level, effortLabel(level)]);
+    // "More models…" opens the agent's own picker, which also has the models marked `more`.
+    this.models = [...(catalog?.models ?? []).filter(m => !m.more).map(m => [m.value, m.label]), ["", "More models…"]];
+    // The highlight stays on its choice when a fresh list moves it.
+    this.selected = Math.max(0, this.choices().findIndex(choice => choice[0] === value));
   }
 
   choices() {
-    return this.section === "effort" ? efforts : [...this.client.models, ["", "More models…"]];
+    return this.section === "effort" ? this.efforts : this.models;
+  }
+
+  hint() {
+    if (!this.catalog) return this.loading ? `Asking ${this.client.name} for its models…` : `Couldn't get the list from ${this.client.name}.`;
+    if (this.section === "model") return this.current.model ? "Availability depends on your account." : "Current model unavailable.";
+    if (!this.efforts.length) return "The current model has no effort levels.";
+    return this.current.effort ? "Available levels depend on the model." : "Current effort unavailable.";
   }
 
   selectSection(section, cx) {
     if (section === this.section) return;
     this.section = section;
     this.selected = 0;
+    this.scroll.scroll_to_item(0);
     cx.notify();
   }
 
@@ -167,10 +191,12 @@ export default class EffortPicker extends View {
       this.selectSection(this.section === "effort" ? "model" : "effort", cx);
     } else if (key === "up" || key === "down") {
       const count = this.choices().length;
+      if (!count) return;
       const step = key === "up" ? -1 : 1;
       this.selected = (this.selected + step + count) % count;
+      this.scroll.scroll_to_item(this.selected);
       cx.notify();
-    } else if (key === "enter" || /^[1-5]$/.test(key)) {
+    } else if (key === "enter" || /^[1-9]$/.test(key)) {
       const index = key === "enter" ? this.selected : Number(key) - 1;
       const choice = this.choices()[index];
       if (choice) this.pick(choice[0]);
@@ -207,9 +233,9 @@ export default class EffortPicker extends View {
         .child(h_flex().h(28).items_center().justify_center().child(label))
         .child(div().h(2).mx(8).when(active, line => line.bg(t.foreground))));
     }
-    const rows = v_flex().p(4).gap(2);
+    const rows = v_flex().id("effort-rows").absolute().inset_0().p(4).gap(2).overflow_y_scroll().track_scroll(this.scroll);
     this.choices().forEach(([value, label], index) => {
-      rows.child(h_flex().id(`${this.section}-choice-${index}`).h(31).px(8).gap(9).items_center().rounded(5)
+      rows.child(h_flex().id(`${this.section}-choice-${index}`).h(31).flex_none().px(8).gap(9).items_center().rounded(5)
         .when(index === this.selected, row => row.bg(t.selected).font_semibold())
         .cursor_pointer()
         .on_hover((h, cx) => { if (h && this.selected !== index) { this.selected = index; cx.notify(); } }) // the mouse moves the same cursor as ↑↓
@@ -219,11 +245,8 @@ export default class EffortPicker extends View {
         .when(value && value === this.current[this.section],
           row => row.child(div().text_size(11).text_color(t.muted).child("Current"))));
     });
-    const panel = v_flex().rounded(7).border(1).border_color(t.border).overflow_hidden()
-      .child(tabs).child(rows);
-    return menu.child(panel).child(div().text_size(12).text_color(t.dim)
-      .child(this.section === "effort"
-        ? this.current.effort ? "Available levels depend on the model." : "Current effort unavailable."
-        : this.current.model ? "Availability depends on your account." : "Current model unavailable."));
+    const panel = v_flex().flex_1().min_h(0).rounded(7).border(1).border_color(t.border).overflow_hidden()
+      .child(tabs).child(div().relative().flex_1().min_h(0).child(rows));
+    return menu.child(panel).child(div().text_size(12).text_color(t.dim).child(this.hint()));
   }
 }
