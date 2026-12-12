@@ -1,8 +1,19 @@
-import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder } from "herdr";
+import { View, div, svg, image } from "gpui-kit";
+import { h_flex, v_flex, HoverCard } from "gpui-base";
+import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, appHome } from "herdr";
 
 import { formatShortcut } from "./shortcut.js";
+import { parseClaude, parseCodex, nextState, barModel, cardModel } from "./limits.js";
+
+// Subscription limits: one shared state for every window's bar; a copy asks only when its 5 min lease ran out.
+// { claude: { report, lastGood, installed }, codex: {...}, askedAt: { claude, codex } } (ms)
+const LIMITS = "status-copy.limits";
+const PROVIDERS = {
+  claude: { name: "Claude", icon: "claude.svg", helper: "claude-usage.sh", parse: parseClaude },
+  codex: { name: "Codex", icon: "codex.svg", helper: "codex-limits.sh", parse: parseCodex },
+};
+const LIMITS_EVERY = 5 * 60000, LIMITS_MISSING_EVERY = 60 * 60000, LIMITS_COOLDOWN = 30000;
+const LIMIT_COLORS = (t) => ({ blocked: t.blocked, ansi3: t.ansi3, muted: t.accent }); // bar fill; "muted" text stays foreground
 
 // Keep the computer awake; the display may still sleep. macOS: `caffeinate -ims` (no idle, disk or on-power sleep);
 // Linux: `systemd-inhibit --what=idle:sleep` around a `sleep`. Neither found (no systemd, Windows): no button.
@@ -37,6 +48,14 @@ const PICKER = { width: 460, height: 560 };
 // Git dir paths that move a branch or ahead/behind: any HEAD (also worktrees/<name>/HEAD), local and remote refs.
 const REFS = /(^|\/)(HEAD|packed-refs)$|\/refs\/(heads|remotes)\//;
 
+// One limit window: five segments (20 % each, lit by use); the percent is in the tooltip.
+function limitCell(it, t, ink) {
+  const lit = Math.ceil(it.fill / 20);
+  const segs = h_flex().gap(2).items_center();
+  for (let i = 0; i < 5; i++) segs.child(div().w(5).h(5).rounded(1).bg(i < lit ? ink : t.border));
+  return segs;
+}
+
 export default class WorkspaceStatus extends View {
   init(_props, cx) {
     this.menu = props()?.overlay ?? null; // opened as the keep-awake menu popup: no git, no caffeinate
@@ -58,8 +77,11 @@ export default class WorkspaceStatus extends View {
     // ponytail: a 1 s compare of a string and a number, no exec unless something changed.
     // One git at a time, and a place is asked again only 30 s after the last ask, answered or not:
     // a hung or failing git (an unreachable machine) must not start a new one every second.
+    this.limitBusy = {}; // provider -> a helper of this copy runs
+    this.limitsShown = null; // JSON of what the limits block drew last
     const tick = (cx) => {
       this.awake(cx); // runs unseen too: caffeinate matters most with the display off
+      this.limitsTick(cx);
       if (this.asking || window()?.visible === false) return;
       const key = keyOf(spaces().find(p => p.active), panes());
       if (!JSON.parse(key)[1]) return;
@@ -69,6 +91,101 @@ export default class WorkspaceStatus extends View {
     };
     tick(cx);
     cx.timer.every(2000, tick);
+  }
+
+  // From the 2 s tick, bar copy only. Unseen window: no fetch. A provider is asked when its lease (askedAt) is
+  // older than 5 min (60 min when not installed); the lease is written before the helper starts, so other windows skip.
+  limitsTick(cx) {
+    if (window()?.visible === false) return;
+    const now = Date.now();
+    for (const [p, def] of Object.entries(PROVIDERS)) {
+      const cur = shared(LIMITS) ?? {};
+      const every = cur[p]?.installed === false ? LIMITS_MISSING_EVERY : LIMITS_EVERY;
+      if (this.limitBusy[p] || now - (cur.askedAt?.[p] ?? 0) < every) continue;
+      this.limitBusy[p] = true;
+      setShared(LIMITS, { ...cur, askedAt: { ...cur.askedAt, [p]: now } });
+      cx.spawn(async () => {
+        let r = null;
+        try { r = await exec("sh", [`${appHome()}/mods/status-copy/helpers/${def.helper}`], { timeout: 20000 }); } catch { /* timeout: counts as no reply */ }
+        const at = Math.floor(Date.now() / 1000);
+        const installed = r?.code !== 127;
+        let report;
+        try { report = def.parse(r?.stdout ?? "", at); } catch { report = { status: "error", message: "Unreadable reply", plan: null, at, windows: [] }; }
+        this.limitBusy[p] = false;
+        const latest = shared(LIMITS) ?? {};
+        const next = nextState(latest[p], report, installed);
+        if (JSON.stringify(next) !== JSON.stringify(latest[p])) setShared(LIMITS, { ...latest, [p]: next }); // setShared redraws
+      });
+    }
+    // Ages and passed resets change what is drawn without any event: redraw only when the drawn text differs.
+    if (JSON.stringify(this.limitsModel(now)) !== this.limitsShown) cx.notify();
+  }
+
+  limitsModel(now) {
+    const st = shared(LIMITS) ?? {};
+    return Object.keys(PROVIDERS).map((p) => barModel(st[p], Math.floor(now / 1000)));
+  }
+
+  // Asks a provider again on the next tick, at most every 30 s.
+  refreshLimits(p) {
+    const cur = shared(LIMITS) ?? {};
+    if (Date.now() - (cur.askedAt?.[p] ?? 0) >= LIMITS_COOLDOWN) setShared(LIMITS, { ...cur, askedAt: { ...cur.askedAt, [p]: 0 } });
+  }
+
+  // The bar: per installed provider its icon and two rows of segments (5-hour on top, weekly below).
+  // Resting the pointer on it opens a card with the details; null when no provider is shown.
+  limitsBlock(t) {
+    const now = Date.now(), nowS = Math.floor(now / 1000), st = shared(LIMITS) ?? {}, colors = LIMIT_COLORS(t);
+    const model = this.limitsModel(now);
+    this.limitsShown = JSON.stringify(model);
+    const shown = Object.entries(PROVIDERS).filter((_e, i) => model[i]);
+    if (!shown.length) return null;
+    const trigger = h_flex().id("limits").h(20).px(4).gap(8).items_center().rounded(5).hover((s) => s.bg(t.hover));
+    for (const [p, def] of shown) {
+      const m = model[Object.keys(PROVIDERS).indexOf(p)];
+      const g = h_flex().gap(6).items_center().child(image(`mods/status-copy/icons/${def.icon}`).size(13).flex_none());
+      if (m.wait) g.child("…");
+      else {
+        const rows = v_flex().gap(3).justify_center().when(m.dim, (el) => el.opacity(0.55));
+        for (const it of m.items) rows.child(limitCell(it, t, colors[it.color]));
+        g.child(rows);
+      }
+      if (m.failed) g.child(div().text_color(t.blocked).child("!"));
+      trigger.child(g);
+    }
+    const card = v_flex().w(340).p(12).gap(10).bg(t.popover).border_1().border_color(t.border).rounded(8).text_size(12).text_color(t.foreground);
+    shown.forEach(([p, def], i) => {
+      if (i) card.child(div().h(1).bg(t.border));
+      card.child(this.limitsSection(p, def, cardModel(st[p], nowS), t, colors));
+    });
+    return HoverCard.new("limits-card").anchor("bottom_right").open_delay(250).close_delay(300)
+      .trigger(trigger).content(card);
+  }
+
+  // One provider in the card: icon, name and plan and a refresh button; then a row per window
+  // (name, a long bar, percent, reset); an error last.
+  limitsSection(p, def, c, t, colors) {
+    const head = h_flex().gap(8).items_center()
+      .child(image(`mods/status-copy/icons/${def.icon}`).size(16).flex_none())
+      .child(div().font_weight(600).child(def.name))
+      .when(Boolean(c.plan), (el) => el.child(div().text_color(t.dim).child(c.plan)))
+      .child(div().flex_1())
+      .child(h_flex().id(`limits-refresh-${p}`).size(22).items_center().justify_center().rounded(5).cursor_pointer()
+        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Refresh")
+        .on_click(() => this.refreshLimits(p))
+        .child(svg("mods/status-copy/icons/refresh.svg").size(13)));
+    const box = v_flex().gap(7).child(head);
+    if (c.wait) return box.child(div().text_color(t.dim).child("Reading usage…"));
+    for (const r of c.rows) {
+      const ink = colors[r.color];
+      box.child(h_flex().gap(10).items_center()
+        .child(div().w(112).truncate().text_color(t.muted).child(r.long))
+        .child(div().flex_1().h(6).rounded(3).bg(t.border).child(div().h_full().rounded(3).w(`${r.fill}%`).bg(ink)))
+        .child(div().w(36).text_right().text_color(r.color === "muted" ? t.foreground : ink).child(r.text))
+        .child(div().w(86).text_size(11).text_color(t.dim).child(r.reset)));
+    }
+    if (c.error) box.child(div().text_size(11).text_color(t.blocked).child(c.error));
+    return box;
   }
 
   // Runs or ends caffeinate to match the choice; from the 2 s tick. Each caffeinate has its own -t, so one left
@@ -225,12 +342,14 @@ export default class WorkspaceStatus extends View {
     const needs = list.filter(a => a.status === "blocked").length;
     const label = (icon, text) => h_flex().gap(6).items_center().child(svg(`mods/status-copy/icons/${icon}.svg`).size(13)).child(text);
     const branch = this.branchButton(space, t);
+    const limits = this.limitsBlock(t);
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(branch), el => el.child(branch))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agent${list.length === 1 ? "" : "s"}`)
         .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
+      .when(Boolean(limits), (el) => el.child(limits))
       .when(Boolean(this.keeper), el => el.child(this.awakeButton(t)))
       .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
   }

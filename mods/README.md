@@ -28,7 +28,7 @@ when one of them is absent.
 | [jira](jira/MOD.md) | Panel with my open Jira issues (grouped by sprint or status, sorted by date) and optional project backlogs, each issue with its open PRs (CI, Copilot, approval) and the current worktree's issue highlighted |
 | [prs](prs/MOD.md) | Panel listing my (or all) open GitHub PRs for the focused repo, with detail, approve, create-PR and AI review/description. |
 | [session-start](session-start/MOD.md) | Start session dialog (opened by jira and prs): an agent on a task in a new worktree or here, as a new session or a past one resumed. |
-| [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, a keep-awake button and a command-palette hint. |
+| [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, Claude Code and Codex subscription limits, a keep-awake button and a command-palette hint. |
 | [tabs-copy](tabs-copy/MOD.md) | Top tab bar with space tabs, hidden-tab counts, side-panel toggle buttons and window controls. |
 | [wb-ai](wb-ai/MOD.md) | AI model registry and per-project settings window used to generate commit messages, reviews and MR descriptions. |
 | [wb-diff](wb-diff/MOD.md) | Diff viewer (side by side or unified) with syntax highlighting that scrolls through all changed files in one tab, with ⌘F find. |
