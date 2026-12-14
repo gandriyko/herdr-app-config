@@ -157,7 +157,11 @@ pub fn name(tab: &Tab, focused: Option<&str>, claude: &mut claude::Reader) -> Op
         None => program(pane),
     };
 
-    let branch = git::branch(dir).map(|b| cut(&git::short(&b), MAX_BRANCH));
+    // An activity that starts with a ticket key names the task itself; the
+    // branch's key in front would be a second, maybe other, task.
+    let branch = git::branch(dir)
+        .filter(|_| !git::starts_with_key(&activity))
+        .map(|b| cut(&git::short(&b), MAX_BRANCH));
     // The folder names a tab only when nothing else does: with an activity it is
     // noise (every tab of one project would start with it).
     let folder = if activity.is_empty() { folder } else { String::new() };

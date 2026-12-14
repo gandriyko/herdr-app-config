@@ -50,20 +50,40 @@ pub fn short(branch: &str) -> String {
     let parts: Vec<&str> = branch.split(['-', '_', '/']).collect();
     for i in (1..parts.len()).rev() {
         let (key, num) = (parts[i - 1], parts[i]);
-        let key_ok = !key.is_empty()
-            && key.len() <= 10
-            && key.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && key.chars().all(|c| c.is_ascii_alphanumeric());
-        if key_ok && !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) {
+        if key_pair(key, num) {
             return format!("{}-{num}", key.to_ascii_uppercase());
         }
     }
     branch.rsplit('/').next().unwrap_or(branch).to_string()
 }
 
+fn key_pair(key: &str, num: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 10
+        && key.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && key.chars().all(|c| c.is_ascii_alphanumeric())
+        && !num.is_empty()
+        && num.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether a text starts with a ticket key (`DA-20743 Fix links`, `DA-20743:`).
+pub fn starts_with_key(text: &str) -> bool {
+    let word = text.split_whitespace().next().unwrap_or("");
+    let word = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    word.split_once('-').is_some_and(|(k, n)| key_pair(k, n))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::short;
+    use super::{short, starts_with_key};
+
+    #[test]
+    fn keyed_texts() {
+        assert!(starts_with_key("DA-20743 Comsigntrust invoice link"));
+        assert!(starts_with_key("DA-20743: fix"));
+        assert!(!starts_with_key("Fix DA-20743"));
+        assert!(!starts_with_key("login-page"));
+    }
 
     #[test]
     fn ticket_keys() {
