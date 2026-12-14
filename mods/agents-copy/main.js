@@ -883,7 +883,8 @@ export default class Agents extends View {
           .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
           .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
           .when(Boolean(space), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(space))),
-      }).mb(5));
+        // Waiting on another person: greyed out so it doesn't draw the eye.
+      }).when(a.status === "waiting", (el) => el.opacity(0.5)).mb(5));
     };
 
     // Groups in list order: repos/spaces (grouped) or priority sections. `rest` is

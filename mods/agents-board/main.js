@@ -1004,8 +1004,10 @@ export default class Board extends View {
         .bg(blocked ? t.blocked + "14" : current ? t.accent + "38" : t.raised)
         .border_1()
         .border_color(on ? t.accent : blocked ? t.blocked + "66" : current ? t.accent + "99" : t.border)
+        // Waiting on another person: greyed out so it doesn't draw the eye; whole again under the pointer.
+        .when(a.status === "waiting", (el) => el.opacity(0.5))
         .cursor_pointer()
-        .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
+        .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover).opacity(1))
         .on_click((_e, cx) => (this.justDismissed() ? null : this.go(a, cx)))
         .child(
           h_flex()
