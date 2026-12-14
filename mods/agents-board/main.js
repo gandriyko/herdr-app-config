@@ -56,6 +56,7 @@ export default class Board extends View {
     this.places = [];
     this.wasWorking = new Set(); // addresses working at the last render
     this.q = "";
+    this.cmd = false; // ⌘ held over the panel: the PR and Jira pills are links
     this.sel = null; // address of the selected card
     this.cols = []; // addresses per column in visual order (parent, then its children), set by render, for the keys
     this.colIdx = []; // per column, the index of the top-level card holding each address (for scrolling)
@@ -749,7 +750,11 @@ export default class Board extends View {
     const setFilter = (patch) => setShared("agents-board.filter", { space: flSpace, pr: fl.pr, ...patch });
 
     const PR_COLOR = prColor(t);
-    // A small pill in line 1 (PR, Jira): tinted by color, a click runs act without reaching the card.
+    // A small pill in line 1 (PR, Jira), as in agents-copy: ⌘-click runs act without reaching the card; a
+    // plain click goes to the card (to the agent), so a missed click doesn't open the browser. With ⌘ held
+    // the pills get a border and a hover fill.
+    const cmd = Boolean(this.cmd);
+    const trackCmd = (on, cx) => { if (on !== cmd) { this.cmd = on; cx.notify(); } };
     const pill = (id, color, tip, act) => h_flex()
       .id(id)
       .flex_none()
@@ -759,14 +764,15 @@ export default class Board extends View {
       .rounded(4)
       .items_center()
       .bg(color + "26")
+      .border_1()
+      .border_color(cmd ? color : color + "00")
       .text_size(10.5)
       .font_medium()
       .text_color(color)
-      .cursor_pointer()
-      .hover((el) => el.bg(color + "40"))
-      .tooltip(tip)
-      .on_click((_e, cx) => { cx.stop_propagation(); act(); });
-    // The branch's Jira key; a click opens the issue in the browser.
+      .when(cmd, (el) => el.cursor_pointer().hover((s) => s.bg(color + "40")))
+      .tooltip(`${tip} (⌘-click)`)
+      .on_click((e, cx) => { if (!e.modifiers.platform) return; cx.stop_propagation(); act(); });
+    // The branch's Jira key; a ⌘-click opens the issue in the browser.
     const jiraPill = (r) => pill(`jira-${r.a.address}`, t.accent, `Open ${r.jira} in Jira`,
       () => exec("open", [`${jiraSite}/browse/${r.jira}`], { timeout: 10000 }).catch(() => {}))
       .child(r.jira);
@@ -1124,6 +1130,9 @@ export default class Board extends View {
       .bg(t.canvas)
       .on_mouse_down("left", (_e, cx) => this.overText || cx.stop_propagation())
       .text_size(13)
+      // ⌘ held over the panel lights up the PR and Jira pills; the pointer's moves report it too.
+      .on_mouse_move((e, cx) => trackCmd(e.modifiers.platform, cx))
+      .on_modifiers_changed((e, cx) => trackCmd(e.modifiers.platform, cx))
       .on_key_down((e, cx) => {
         const k = e.key;
         if (this.replyFocus) return; // typing in a reply box: its own handler owns the keys
