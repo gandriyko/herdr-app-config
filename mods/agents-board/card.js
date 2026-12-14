@@ -54,9 +54,18 @@ export function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
-// The card's status glyph: spinner (working), pulsing "?" (blocked), check (unseen done), nothing (idle).
-// dir: the mod's own folder ("mods/<name>/") holding spinner.svg and check.svg.
+// "waiting" (on another person, waiting.js) has no theme colour of its own: sand, apart from working's yellow.
+// ponytail: one fixed colour for light and dark themes; a theme key when a theme needs its own.
+export const SAND = "#d4a85a";
+// The colour of a status.
+export const statusColor = (t, s) => (s === "waiting" ? SAND : t[s] ?? t.dim);
+
+// The card's status glyph: spinner (working), pulsing "?" (blocked), hourglass (waiting on another person),
+// check (unseen done), nothing (idle). dir: the mod's own folder ("mods/<name>/") holding spinner.svg,
+// check.svg and hourglass.svg.
 export function glyph(t, status, dir) {
+  // Waiting: an hourglass in a sand circle, the same size as the "?" and the check.
+  if (status === "waiting") return div().flex_none().size(16).rounded(8).bg(SAND).text_color(t.background).flex().items_center().justify_center().tooltip("Waiting on someone else").child(svg(dir + "hourglass.svg").size(10));
   if (status === "working") return svg(dir + "spinner.svg").size(13).flex_none().text_color(t.working).spin(900);
   if (status === "blocked") return div().flex_none().size(16).rounded(8).bg(t.blocked).text_color(t.background).text_size(11).font_bold().flex().items_center().justify_center().loop("opacity", { from: 1, to: 0.55, period: 1400 }).child("?");
   // Unread: a check in an accent circle (same size as the "?"), the only mark that sets it apart from a seen card.

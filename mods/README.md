@@ -41,6 +41,7 @@ Keys are not prefixed with a mod name on purpose and must not be renamed. Each i
 | Key | Written by | Read by | When missing |
 | --- | --- | --- | --- |
 | `branch.switched` | branch-picker, changes-copy | status-copy | treated as 0, no forced refresh |
+| `agents.waiting` | agents-copy, agents-board (waiting.js) | agents-copy, agents-board | no agent is waiting |
 | `wb.ai.models`, `wb.ai.use`, `wb.ai.project` | wb-ai, prs, changes-copy (own copies of ai.js) | wb-ai, prs, changes-copy | defaults created (Claude model, empty projects) |
 | `wb.diff.request` | changes-copy, files-copy (Show Diff) | wb-diff | `null`, nothing shown |
 | `changes-copy.reveal` | changes-copy (Go to File) | files-copy (tree, clears it on acceptance) | no file to reveal |

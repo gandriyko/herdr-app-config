@@ -1,4 +1,4 @@
-// Agents as a kanban: Needs you, Working, Done (unseen).
+// Agents as a kanban: Needs you, Working, Done (unseen), Waiting (on another person).
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
@@ -6,15 +6,17 @@ import { agents, terminals, panes, focused, spaces, run, theme, settings, shared
 import { AskingTracker } from "./asking.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
-import { PR_FILTERS, duration, glyph, icon, keepAndFocus, prColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, keepAndFocus, prColor, statusColor, termStatus } from "./card.js";
+import { liveWaiting, markWaiting, toggleWaiting } from "./waiting.js";
 import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 
 const ICONS = "mods/agents-board/";
 const SEND_TIMEOUT = 3000; // ms a reply `hc send` may wait for the agent's input line to clear (a normal send takes < 1 s)
 const COLS = [
-  { key: "blocked", title: "Needs you", color: "blocked" },
-  { key: "working", title: "Working", color: "working" },
-  { key: "done", title: "Done", color: "done" },
+  { key: "blocked", title: "Needs you" },
+  { key: "working", title: "Working" },
+  { key: "done", title: "Done" },
+  { key: "waiting", title: "Waiting" }, // on another person (waiting.js): last, out of the way
 ];
 
 const SIZE_DEFAULT = { w: 0.82, h: 0.85 };
@@ -57,6 +59,7 @@ export default class Board extends View {
     this.wasWorking = new Set(); // addresses working at the last render
     this.q = "";
     this.cmd = false; // ⌘ held over the panel: the PR and Jira pills are links
+    this.hovered = null; // address of the card under the pointer
     this.sel = null; // address of the selected card
     this.cols = []; // addresses per column in visual order (parent, then its children), set by render, for the keys
     this.colIdx = []; // per column, the index of the top-level card holding each address (for scrolling)
@@ -438,6 +441,13 @@ export default class Board extends View {
     cx.notify();
   }
 
+  // Marks or unmarks an agent as waiting on another person (shared with agents-copy, waiting.js); the
+  // redraw comes from the shared key changing.
+  toggleWait(a) {
+    toggleWaiting(a.address, terminals().find((x) => x.address === a.address)?.turn);
+    this.hovered = null; // the card moves to another column, from under the pointer
+  }
+
   // Moves the selection with an arrow key.
   move(key, cx) {
     const cols = this.cols;
@@ -501,7 +511,8 @@ export default class Board extends View {
         paneless: true,
       });
     }
-    const list = this.asking.apply(extras.length ? [...base, ...extras] : base, terms, cx);
+    // Marked as waiting on another person: status "waiting", its own column (overrides blocked and done).
+    const list = markWaiting(this.asking.apply(extras.length ? [...base, ...extras] : base, terms, cx), liveWaiting(terms));
     const spaceList = spaces();
     const paneList = panes();
 
@@ -573,7 +584,7 @@ export default class Board extends View {
       const term = termBy.get(a.address);
       const p = paneBy.get(a.pane);
       const sp = spaceBy.get(a.space);
-      const at = a.paneless ? null : a.status === "working" ? tb?.working_since : tb?.changed_at;
+      const at = a.status === "waiting" ? a.waitingSince : a.paneless ? null : a.status === "working" ? tb?.working_since : tb?.changed_at;
       const prog = a.program?.name ?? "agent";
       const jira = jiraFor(a);
       // The headline and the report by the rule shared with the agents mod (headline.js).
@@ -676,8 +687,9 @@ export default class Board extends View {
       return k;
     };
     // A group (a top-level card with nested descendants) sits in the column of its most urgent status
-    // (blocked > working > done > idle); its time is that of the first member with that status that has one, else the parent's.
-    const RANK = { blocked: 4, working: 3, done: 2, idle: 1 };
+    // (blocked > working > done > idle > waiting: a group waits only when all of it waits); its time is that of
+    // the first member with that status that has one, else the parent's.
+    const RANK = { blocked: 5, working: 4, done: 3, idle: 2, waiting: 1 };
     const effMemo = new Map();
     const effOf = (addr) => {
       let v = effMemo.get(addr);
@@ -711,6 +723,7 @@ export default class Board extends View {
       entriesOf("working").sort(byAt),
       // Unseen done first (unread check), then seen (idle), each newest first.
       [...entriesOf("done").sort(byNew), ...entriesOf("idle").sort(byNew)],
+      entriesOf("waiting").sort(byAt),
     ];
     // Visual order for the keys: a card, then its children, depth first.
     this.cols = [];
@@ -747,7 +760,7 @@ export default class Board extends View {
 
     // Summary counts what is there at all, not what the filter leaves.
     const cnt = (s) => all.filter((r) => r.a.status === s).length;
-    const parts = [[cnt("blocked"), "need you"], [cnt("working"), "working"], [cnt("done"), "unseen"], [cnt("idle"), "seen"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
+    const parts = [[cnt("blocked"), "need you"], [cnt("working"), "working"], [cnt("done"), "unseen"], [cnt("idle"), "seen"], [cnt("waiting"), "waiting"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
     const summary = parts.length ? parts.join(" · ") : "No agents";
 
     // Filter chips.
@@ -967,10 +980,19 @@ export default class Board extends View {
       const blocked = a.status === "blocked";
       const on = this.sel === a.address;
       const current = a.focused || a.address === curAddr;
+      // Under the pointer: only this card shows the waiting button (`w` works on the selected card anyway).
+      const lit = this.hovered === a.address;
       const pic = icon(a.program, 16, t.foreground);
       const g = glyph(t, a.status, ICONS);
       return v_flex()
         .id(`card-${a.address}`)
+        // The pointer's card: it shows the waiting button (with the keyboard's card).
+        .on_hover((over, cx) => {
+          const was = this.hovered;
+          if (over) this.hovered = a.address;
+          else if (this.hovered === a.address) this.hovered = null;
+          if (this.hovered !== was) cx.notify();
+        })
         .flex_none()
         .gap(4)
         .py(8)
@@ -1024,6 +1046,30 @@ export default class Board extends View {
                         .text_color(r.report ? (blocked ? t.blocked : t.muted) : t.dim)
                         .child(r.report || r.program || " "),
                     )
+                    // Waiting on another person: on/off, only on the card under the pointer (`lit`), not while working:
+                    // work ends the mark at once. Elsewhere an empty slot of the same size keeps line 2's width,
+                    // so the text doesn't reflow on hover.
+                    .when(a.status !== "working" && !lit, (el) => el.child(div().flex_none().w(28)))
+                    .when(a.status !== "working" && lit, (el) => el.child(
+                        div()
+                          .id(`wait-${a.address}`)
+                          .flex_none()
+                          .size(28)
+                          .my(-6)
+                          .rounded(6)
+                          .flex()
+                          .items_center()
+                          .justify_center()
+                          .cursor_pointer()
+                          .text_color(a.status === "waiting" ? SAND : t.muted)
+                          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                          .tooltip(a.status === "waiting" ? "Not waiting anymore (w)" : "Waiting on someone else (w)")
+                          .on_click((_e, cx) => {
+                            cx.stop_propagation();
+                            this.toggleWait(a);
+                          })
+                          .child(svg(ICONS + "hourglass.svg").size(15)),
+                    ))
                     .child(
                         div()
                           .id(`reply-${a.address}`)
@@ -1084,7 +1130,7 @@ export default class Board extends View {
             .px(4)
             .h(22)
             .items_center()
-            .child(div().flex_none().size(9).rounded(5).bg(t[def.color]))
+            .child(div().flex_none().size(9).rounded(5).bg(statusColor(t, def.key)))
             .child(div().text_size(13).font_semibold().text_color(t.foreground).child(def.title))
             .child(div().text_size(12).text_color(t.dim).child(String(rows.length)))
 
@@ -1157,6 +1203,11 @@ export default class Board extends View {
         if (k === "r" && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
           const a = agentBy.get(this.sel);
           if (a) this.openReply(a, cx);
+          return cx.stop_propagation();
+        }
+        if (k === "w" && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
+          const a = agentBy.get(this.sel);
+          if (a && a.status !== "working") this.toggleWait(a);
           return cx.stop_propagation();
         }
         const empty = !this.input.value();

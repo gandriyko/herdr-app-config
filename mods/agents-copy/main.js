@@ -5,7 +5,8 @@ import { v_flex, h_flex, Input, HoverCard, InputState } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
-import { PR_FILTERS, duration, glyph, icon, keepAndFocus, prColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, keepAndFocus, prColor, statusColor, termStatus } from "./card.js";
+import { liveWaiting, markWaiting, toggleWaiting } from "./waiting.js";
 import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
@@ -55,7 +56,9 @@ function title(tab, l) {
   const telling = live && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
 }
-const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+// waiting: on another person (waiting.js), the least urgent: its own section at the very end, and a parent
+// with any other sub-agent status takes that one.
+const RANK = { blocked: 4, done: 3, working: 2, idle: 1, waiting: 0.5 };
 // A sub-agent without a pane isn't in agents(): its terminal's word (termStatus: error is blocked,
 // done is idle). A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
 const kidStatus = (k, listed) => (listed.has(k.address) ? listed.get(k.address) : termStatus(k.status));
@@ -75,12 +78,12 @@ const filterOf = () => {
   const f = shared("agents-copy.filter");
   return { space: typeof f?.space === "string" ? f.space : null, pr: PR_FILTERS.some((x) => x.id === f?.pr) ? f.pr : "any" };
 };
-const SECTION = { 4: "Needs you", 2: "Working", 3: "Done" };
-const SECTION_ORDER = { 4: 0, 2: 1, 3: 2 };
+const SECTION = { 4: "Needs you", 2: "Working", 3: "Done", 0.5: "Waiting" };
+const SECTION_ORDER = { 4: 0, 2: 1, 3: 2, 0.5: 3 };
 const MONO = "Menlo";
-const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
+const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", 0.5: "waiting" };
 // Idle agents join Done; Working holds a parent with a working sub-agent too.
-const sectionOf = (r) => (r >= 4 ? 4 : r === 2 ? 2 : 3);
+const sectionOf = (r) => (r >= 4 ? 4 : r === 2 ? 2 : r === RANK.waiting ? RANK.waiting : 3);
 
 // The board is a separate mod that may be absent: say so instead of failing silently.
 function openBoard() {
@@ -126,7 +129,9 @@ export default class Agents extends View {
     });
     cx.timer.every(30000, (cx) => {
       if (!this.live) return;
-      const list = this.asking.apply(agents(), terminals(), cx);
+      const terms = terminals();
+      // Waiting on another person is not blocked: no reminders for it.
+      const list = markWaiting(this.asking.apply(agents(), terms, cx), liveWaiting(terms));
       this.trackBlocked(list, Date.now());
       this.remind(list);
       this.kick(cx);
@@ -497,9 +502,10 @@ export default class Agents extends View {
 
   // compact: a ! for blocked where a header already says "Needs you".
   status(t, a, compact = false) {
-    const color = t[a.status] ?? t.dim;
+    const color = statusColor(t, a.status);
     if (a.status === "working") return svg("mods/agents-copy/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    if (a.status === "waiting") return div().size(14).flex_none().rounded(7).bg(SAND).text_color(t.background).flex().items_center().justify_center().child(svg("mods/agents-copy/hourglass.svg").size(9));
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
@@ -513,7 +519,8 @@ export default class Agents extends View {
     const collapsed = narrow();
     const sort = sortOf();
     const all = terminals();
-    let list = this.asking.apply(agents(), all, cx);
+    // Marked as waiting on another person (shared with agents-board): status "waiting", its own section.
+    let list = markWaiting(this.asking.apply(agents(), all, cx), liveWaiting(all));
     const allPanes = panes();
     const spaceList = spaces();
     this.trackBlocked(list, Date.now());
@@ -627,10 +634,12 @@ export default class Agents extends View {
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
     if (!byPriority) {
-      // Stable sort: a group sits where its first agent was; inside it, agents keep their order.
+      // Stable sort: a group sits where its first agent was; inside it, agents keep their order, except
+      // that agents waiting on another person go to the group's end.
       const first = new Map();
+      const late = (a) => (rankOf(a) === RANK.waiting ? 1 : 0);
       rest.forEach((a, i) => first.has(groupOf.get(a.address).id) || first.set(groupOf.get(a.address).id, i));
-      rest.sort((x, y) => first.get(groupOf.get(x.address).id) - first.get(groupOf.get(y.address).id));
+      rest.sort((x, y) => first.get(groupOf.get(x.address).id) - first.get(groupOf.get(y.address).id) || late(x) - late(y));
     }
     list = [...pinned, ...rest];
     // Only when the order changed: the host keeps it (in memory) between calls.
@@ -663,7 +672,7 @@ export default class Agents extends View {
         .items_center()
         .rounded(4)
         .text_size(11)
-        .text_color(open ? t.dim : (t[top] ?? t.dim))
+        .text_color(open ? t.dim : statusColor(t, top))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => {
@@ -771,6 +780,24 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(svg(`mods/agents-copy/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
+      // Waiting on another person, on/off (shared with agents-board, waiting.js); not while working: work
+      // ends the mark at once.
+      const waitBtn = a.status !== "working" && div()
+        .id(`wait-${a.address}`)
+        .flex_none()
+        .p(2)
+        .rounded(4)
+        .text_color(a.status === "waiting" ? SAND : t.dim)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(a.status === "waiting" ? "Not waiting anymore" : "Waiting on someone else")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          toggleWaiting(a.address, termBy.get(a.address)?.turn);
+          this.hovered = null; // the row moves to another section, from under the pointer
+          cx.notify();
+        })
+        .child(svg("mods/agents-copy/hourglass.svg").size(13));
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       // A worktree's agent under its repo's header names its own space.
@@ -789,10 +816,11 @@ export default class Agents extends View {
           this.endSearch(cx);
           run("pane.focus", { pane: a.pane });
         });
-      // Time and pin share one fixed slot (fits "59m"), so hovering doesn't change the headline's width.
-      const timeOrPin = div().flex_none().w(26).h(18).flex().items_center().justify_end().whitespace_nowrap().overflow_hidden()
+      // Time, and on hover the waiting and pin buttons, share one fixed slot, so hovering doesn't change the
+      // headline's width.
+      const timeOrPin = h_flex().flex_none().w(40).h(18).gap(1).items_center().justify_end().whitespace_nowrap().overflow_hidden()
         .text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim)
-        .child(this.hovered === a.address ? pin : when ? duration(now - when) : "");
+        .children(this.hovered === a.address ? [waitBtn, pin].filter(Boolean) : [when ? duration(now - when) : ""]);
       const picFold = (p) => div().id(`agent-fold-${a.address}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => {
           cx.stop_propagation();
@@ -888,8 +916,8 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .when(byPriority && Boolean(g.status), (el) => el.child(div().flex_none().size(8).rounded(4).bg(t[g.status])))
-        .child(div().truncate().text_color(byPriority ? t.foreground : t[g.status] ?? t.dim).when(byPriority, (el) => el.font_semibold()).child(g.label))
+        .when(byPriority && Boolean(g.status), (el) => el.child(div().flex_none().size(8).rounded(4).bg(statusColor(t, g.status))))
+        .child(div().truncate().text_color(byPriority ? t.foreground : statusColor(t, g.status)).when(byPriority, (el) => el.font_semibold()).child(g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
