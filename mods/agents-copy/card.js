@@ -1,5 +1,33 @@
-// Pieces of an agent card: time in state, program icon, status glyph, PR colours and filters.
+// Copy of lib/card.js (agents-copy, agents-board): edit lib/card.js, then run scripts/sync-lib.
+// Pieces of an agent card: time in state, program icon, status glyph, PR colours and filters, a sub-agent's
+// status, and opening a sub-agent that has no pane.
 import { div, svg, image } from "gpui-kit";
+import { run, panes } from "herdr";
+
+// A terminal's status word as a card status: error is blocked, done is idle (a sub-agent reports to its
+// parent, so the parent's done is the news). Other words stay as they are.
+export const termStatus = (s) => (s === "error" ? "blocked" : s === "done" ? "idle" : s);
+
+// Gives a sub-agent without a pane one (terminal.keep, which the core may apply a moment later), then
+// focuses it. One-shot checks at 0.4 s and 1.6 s, no loop. before(cx) runs right before the focus.
+// fail(message) runs when the keep throws (its first line) or no pane appears (null).
+export function keepAndFocus(addr, cx, { alive, fail, before = () => {} }) {
+  try {
+    run("terminal.keep", { terminal: addr });
+  } catch (e) {
+    return fail(String(e?.message ?? e).split("\n")[0]);
+  }
+  const attempt = (n) =>
+    cx.timer.after(n ? 1200 : 400, (cx) => {
+      if (!alive()) return;
+      if (panes().some((p) => p.terminal === addr)) {
+        before(cx);
+        run("pane.focus", { terminal: addr });
+      } else if (n) fail(null);
+      else attempt(1);
+    });
+  attempt(0);
+}
 
 // The PR filter's choices; "failing" means the head commit's checks fail.
 export const PR_FILTERS = [

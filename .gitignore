@@ -48,6 +48,8 @@
 !mods/history/**
 !mods/status-copy/
 !mods/status-copy/**
+!mods/agents-board/
+!mods/agents-board/**
 !mods/agents-copy/
 !mods/agents-copy/**
 !mods/files-copy/

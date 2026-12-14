@@ -1,3 +1,4 @@
+// Copy of lib/prs.js (agents-copy, agents-board): edit lib/prs.js, then run scripts/sync-lib.
 // Open PRs per repo through gh, and the Jira keys that pick an agent's PR. Pure helpers: the instance
 // keeps the state from newPrState().
 // The PR list is openPrs (./pr-badges.js, copy of lib/pr-badges.js): the same cached gh GraphQL request the prs and
@@ -47,7 +48,38 @@ export function newPrState() {
     common: new Map(), // cwd -> git common dir ("" when not a repo)
     repos: new Map(), // common dir -> { cwd, at, next, recheckAt, asked: Set, def, defAt, prs: { branch: { n, c } } }
     ghDownUntil: 0,
+    busy: false, // a kickPrs pass is running
+    again: false, // a kickPrs call came meanwhile: one more pass after it
+    json: "{}", // prMap at the last redraw
   };
+}
+
+// Asks for the open PRs of repos that are due, one pass at a time; a call while one runs makes one more
+// pass after it. Redraws only when the PR map changed. places() gives the current [{ cwd, branch, key }].
+export function kickPrs(st, places, exec, alive, cx) {
+  if (!alive()) return;
+  if (st.busy) {
+    st.again = true;
+    return;
+  }
+  if (!places().length) return;
+  st.busy = true;
+  cx.spawn(async (cx) => {
+    try {
+      do {
+        st.again = false;
+        await refreshPrs(st, places().slice(), exec, alive);
+        if (!alive()) return;
+        const json = JSON.stringify(prMap(st));
+        if (json !== st.json) {
+          st.json = json;
+          cx.notify();
+        }
+      } while (st.again && alive());
+    } finally {
+      st.busy = false;
+    }
+  });
 }
 
 // { common dir: { branch: { n, c } } } of what is known, to compare and to lookup.

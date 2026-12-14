@@ -1,12 +1,12 @@
 // The last message on an agent's screen (plain text of `hc read`): the person's prompt (a `❯ ` line at
-// column 0) or the agent's reply (a `⏺`/`●` block, tool calls like `⏺ Bash(…)` skipped), whichever is
+// column 0) or the agent's reply (a `⏺`/`●` block, tool calls skipped: screen.js isTool), whichever is
 // lower above the input box. Pure; used by the card hover preview.
+
+import { isSpinner, isTool } from "./screen.js";
 
 const BORDER = /^\s*[─━]{10,}\s*$/;
 const MARK = /^[⏺●] ?/;
-const TOOL = /^[⏺●]\s*[A-Z][\w-]*\(/;
 const PROMPT = /^[❯>] (?=\S)/;
-const STOP = /^\s*[✻✶✳✢✽·*] /; // spinner / "done" status line
 const MAX_LINES = 12;
 
 // { who: "you" | "agent", text } or null.
@@ -21,13 +21,13 @@ export function lastMessage(text) {
   let who = null;
   for (let i = end - 1; i >= 0; i--) {
     if (PROMPT.test(lines[i])) { start = i; who = "you"; break; }
-    if (MARK.test(lines[i]) && !TOOL.test(lines[i])) { start = i; who = "agent"; break; }
+    if (MARK.test(lines[i]) && !isTool(lines, i)) { start = i; who = "agent"; break; }
   }
   if (start < 0) return null;
   let out = [lines[start].replace(who === "you" ? PROMPT : MARK, "")];
   for (let i = start + 1; i < end; i++) {
     const l = lines[i];
-    if (MARK.test(l) || PROMPT.test(l) || STOP.test(l) || BORDER.test(l)) break;
+    if (MARK.test(l) || PROMPT.test(l) || isSpinner(l) || BORDER.test(l)) break;
     if (who === "you" && !l.trim()) break; // a prompt ends at its first blank line
     out.push(l);
   }

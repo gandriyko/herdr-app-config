@@ -4,9 +4,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, HoverCard, InputState } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
-import { dropKey, headline } from "./headline.js";
-import { PR_FILTERS, duration, glyph, icon, prColor } from "./card.js";
-import { CHECKS_WORD, RECHECK, askAgain, branchKey, jiraProjects, namedKey, newPrState, prMap, prOf, refreshPrs } from "./prs.js";
+import { dropKey, headline, reportText } from "./headline.js";
+import { PR_FILTERS, duration, glyph, icon, keepAndFocus, prColor, termStatus } from "./card.js";
+import { CHECKS_WORD, RECHECK, askAgain, branchKey, jiraProjects, kickPrs, namedKey, newPrState, prOf } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
 function find(node, id) {
@@ -56,14 +56,9 @@ function title(tab, l) {
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
 }
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-// A sub-agent without a pane isn't in agents(): its raw word, error counting as
-// blocked. It's never done: it reports to its parent, and the parent's done is the news.
-// A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
-const kidStatus = (k, listed) => {
-  if (listed.has(k.address)) return listed.get(k.address);
-  const s = k.status;
-  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
-};
+// A sub-agent without a pane isn't in agents(): its terminal's word (termStatus: error is blocked,
+// done is idle). A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
+const kidStatus = (k, listed) => (listed.has(k.address) ? listed.get(k.address) : termStatus(k.status));
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
@@ -86,8 +81,17 @@ const MONO = "Menlo";
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
 // Idle agents join Done; Working holds a parent with a working sub-agent too.
 const sectionOf = (r) => (r >= 4 ? 4 : r === 2 ? 2 : 3);
-// The report is text, or (from some programs) an object with the text in it.
-const reportText = (s) => (typeof s === "string" ? s : "").replace(/^[^\p{L}\p{N}~/]+/u, "").trim();
+
+// The board is a separate mod that may be absent: say so instead of failing silently.
+function openBoard() {
+  let ok = true;
+  try {
+    ok = run("mod.open", { name: "agents-board" }) !== false;
+  } catch {
+    ok = false;
+  }
+  if (!ok) notify({ title: "Agents board isn't installed", body: "Copy mods/agents-board to use it", level: "warning" });
+}
 
 export default class Agents extends View {
   init(_props, cx) {
@@ -103,9 +107,6 @@ export default class Agents extends View {
     this.pr = newPrState(); // open PRs per repo (./prs.js)
     this.places = []; // { cwd, branch, key } of the listed agents
     this.wasWorking = new Set(); // addresses working at the last render
-    this.prJson = "{}";
-    this.busy = false;
-    this.again = false;
     this.blocked = new Map(); // address -> { since, last }
     // Agents finished on a menu or a question count as blocked; one screen read per turn.
     this.asking = new AskingTracker(hc, () => this.live);
@@ -215,19 +216,7 @@ export default class Agents extends View {
   // A sub-agent without a pane (started with `hc run`) first gets one (terminal.keep, which the core
   // may apply a moment later), then it is focused; if no pane shows up it is peeked instead.
   openSub(addr, cx) {
-    try {
-      run("terminal.keep", { terminal: addr });
-    } catch {
-      return this.peek(addr);
-    }
-    const attempt = (n) =>
-      cx.timer.after(n ? 1200 : 400, () => {
-        if (!this.live) return;
-        if (panes().some((p) => p.terminal === addr)) run("pane.focus", { terminal: addr });
-        else if (n) this.peek(addr);
-        else attempt(1);
-      });
-    attempt(0);
+    keepAndFocus(addr, cx, { alive: () => this.live, fail: () => this.peek(addr) });
   }
 
   // Blocked agents and since when; entries leave with the blocked state or the agent.
@@ -279,29 +268,7 @@ export default class Agents extends View {
   // Asks for the open PRs of repos that are due, one gh call at a time. A request
   // while one runs makes one more pass after it.
   kick(cx) {
-    if (!this.live) return;
-    if (this.busy) {
-      this.again = true;
-      return;
-    }
-    if (Date.now() < this.pr.ghDownUntil || !this.places.length) return;
-    this.busy = true;
-    cx.spawn(async (cx) => {
-      try {
-        do {
-          this.again = false;
-          await refreshPrs(this.pr, this.places.slice(), exec, () => this.live);
-          if (!this.live) return;
-          const json = JSON.stringify(prMap(this.pr));
-          if (json !== this.prJson) {
-            this.prJson = json;
-            cx.notify();
-          }
-        } while (this.again && this.live);
-      } finally {
-        this.busy = false;
-      }
-    });
+    kickPrs(this.pr, () => this.places, exec, () => this.live, cx);
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -1030,6 +997,16 @@ export default class Agents extends View {
                     .tooltip(this.searchOpen ? "Close search" : "Search agents")
                     .child(svg("mods/agents-copy/search.svg").size(14)),
                 )
+                .when(!collapsed, (el) => el.child(
+                  div()
+                    .id("ag-board")
+                    .text_size(11)
+                    .text_color(t.dim)
+                    .hover((s) => s.text_color(t.foreground))
+                    .on_click(openBoard)
+                    .tooltip("Agents board (⌘⇧A)")
+                    .child(svg("mods/agents-copy/columns.svg").size(14)),
+                ))
                 .child(
                   div()
                     .id("ag-filter")

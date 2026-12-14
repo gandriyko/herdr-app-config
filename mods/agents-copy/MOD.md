@@ -7,7 +7,7 @@ place: none
 needs: [gh, git, hc]
 shared_keys: [agents-copy.sort, agents-copy.filter, agents-copy.remind]
 reads_keys: [agents.sort (legacy fallback for agents-copy.sort), sidebar.width, sidebar.collapsed, jira.settings (site for the Jira chip, project for keys in agent texts; optional)]
-commands: [pane.focus, terminal.pin, terminal.peek, terminal.keep, layout.resize, mod.open agents-copy (its own sort and filter popups)]
+commands: [pane.focus, terminal.pin, terminal.peek, terminal.keep, layout.resize, mod.open agents-copy (its own sort and filter popups), mod.open agents-board (header button)]
 ---
 
 ## What it does
@@ -27,13 +27,14 @@ Lists agents like the shipped `agents` panel, in Priority or Grouped by space, w
 
 ## Files
 - main.js: the view, popups, reminders.
-- prs.js: PR lookups per repo (through openPrs) and Jira key helpers (state is kept by the view instance).
-- pr-badges.js: the cached open-PRs GraphQL call (`openPrs`), shared with prs and jira (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
-- headline.js: the rule for a card's line 1 and line 2.
-- card.js: card pieces (time in state, program icon, status glyph, PR colours, PR filter choices).
-- asking.js: the asking detector and its read queue.
+- prs.js: PR lookups per repo (through openPrs), the one-pass-at-a-time refresh (`kickPrs`) and Jira key helpers (state is kept by the view instance). Copy of `lib/prs.js`; edit it there and run `scripts/sync-lib`.
+- pr-badges.js: the cached open-PRs GraphQL call (`openPrs`), shared with agents-board, prs and jira (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
+- headline.js: the rule for a card's line 1 and line 2 and the report's plain text (`reportText`), shared with agents-board. Copy of `lib/headline.js`; edit it there and run `scripts/sync-lib`.
+- card.js: card pieces shared with agents-board (time in state, program icon, status glyph, PR colours, PR filter choices, a paneless sub-agent's status, `keepAndFocus` for opening one). Copy of `lib/card.js`; edit it there and run `scripts/sync-lib`.
+- asking.js: the asking detector and its read queue. Copy of `lib/asking.js`; edit it there and run `scripts/sync-lib`.
 - last.js: pure parser of the last message on a screen, for the eye button.
-- check.svg, eye.svg, search.svg, chevron-down.svg, chevron-right.svg, clock.svg, filter.svg, layers.svg, pin.svg, pin-off.svg, spinner.svg, x.svg: icons.
+- screen.js: Claude Code screen pieces (a tool call, also in focus view; the spinner line), shared with agents-board. Copy of `lib/screen.js`; edit it there and run `scripts/sync-lib`.
+- check.svg, eye.svg, search.svg, columns.svg, chevron-down.svg, chevron-right.svg, clock.svg, filter.svg, layers.svg, pin.svg, pin-off.svg, spinner.svg, x.svg: icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
@@ -43,6 +44,8 @@ Lists agents like the shipped `agents` panel, in Priority or Grouped by space, w
 
 ## Notes
 Asking detection: Claude Code reports `blocked` only for tool-permission prompts, so a menu of its own ("Enter to confirm", "Esc to cancel", a `❯ 1.` selector, `(y/n)`) shows as done/idle. Only choice menus count; a reply that merely ends in `?` does not. A footer phrase must start its line or follow a `·`, and a y/n marker must end its line, so a reply that quotes "(Y/N)" mid-sentence doesn't count. For each done/idle agent the mod runs `hc read <address>` (the screen only) and matches the last 14 lines above the input box for a menu. It reads again when the key `(address, turn, status, title)` changes: a new turn, done turning idle (the person looked at it, e.g. after dismissing a menu), or a new terminal title. The answer is kept per address (map capped at 200, dropped for agents that are gone, cleared when the agent works or is blocked). One read at a time; nothing on a timer; a redraw only when an agent's asking state changes.
+
+The columns button in the header (hidden in rail mode) opens the `agents-board` mod with `mod.open`. If that mod isn't installed it shows a warning toast; everything else works without it.
 
 Cloned from agents 0.1.15.
 
