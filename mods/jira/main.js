@@ -5,7 +5,7 @@ import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, kn
 import { Buffer } from "buffer";
 import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUrl } from "./pr-badges.js";
 
-// My open Jira issues grouped by sprint, status or not at all and sorted by updated/created date, plus the backlog
+// My open Jira issues grouped by sprint, status or not at all and sorted in Jira's board (rank) order or by updated/created date, plus the backlog
 // of one or more projects (optional, its own request). Click opens the issue in Jira;
 // right-click: Copy task ID, Start agent session. The row's terminal button opens that session dialog too (the
 // session-start mod: new worktree or here, new or resumed session; the agent gets the issue text); which agent
@@ -15,7 +15,7 @@ import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUr
 // ponytail: an API token, not OAuth — OAuth needs a registered app with a secret and a local
 // redirect server, which a mod can't host.
 const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens";
-const MINE_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
+const MINE_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY rank ASC";
 // The saved project keys: "DA, OPS" → ["DA", "OPS"].
 const projectKeys = (text) => (text ?? "").split(",").map((p) => p.trim()).filter(Boolean);
 const backlogJql = (keys) => `project in (${keys.map((k) => `"${k}"`).join(", ")}) AND sprint is EMPTY AND statusCategory != Done ORDER BY rank ASC`;
@@ -31,6 +31,8 @@ const NAME_ORDER = ["to do", "todo", "open", "reopen", "re-open", "selected for 
   "in progress", "in review", "review", "in test", "qa", "release candidate", "deployed", "done", "closed"];
 // Jira's "2026-11-16T10:00:00.000+0200" as ms; the offset gets its colon so any Date.parse takes it.
 const timeOf = (text) => Date.parse((text ?? "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) || 0;
+// The picked sort; Jira's rank (board) order unless a date was picked.
+const sortOf = (s) => (s.sort === "updated" || s.sort === "created" ? s.sort : "rank");
 // The created date as "today" / "5d ago".
 const daysAgo = (text) => { const d = Math.floor((Date.now() - timeOf(text)) / 86400000); return d < 1 ? "today" : `${d}d ago`; };
 
@@ -380,7 +382,7 @@ export default class Jira extends View {
         // The sprint field's id differs per site; ask once. Without it issues still show, under "No sprint".
         this.sprintField ??= await jira(base, creds.auth, "/rest/api/3/field")
           .then((all) => all.find((f) => f.schema?.custom === "com.pyxis.greenhopper.jira:gh-sprint")?.id ?? null, () => null);
-        // ponytail: the 100 latest-updated of mine and the top 100 of the backlog(s), sorted here by the picked date;
+        // ponytail: the top 100 by rank of mine and of the backlog(s), sorted here by the picked order;
         // page with nextPageToken if that's ever too few.
         const fields = ["summary", "status", "issuetype", "labels", "updated", "created", "parent"];
         const search = (jql, fields, maxResults) => jira(base, creds.auth, "/rest/api/3/search/jql", { jql, fields, maxResults });
@@ -390,6 +392,8 @@ export default class Jira extends View {
           keys.length ? search(backlogJql(keys), fields, 100) : { issues: [] },
         ]);
         for (const issue of issues) issue.sprint = sprintOf(issue.fields[this.sprintField]);
+        // The place in Jira's rank order (the board's order), as both searches return them.
+        for (const list of [issues, backlog]) list.forEach((issue, n) => { issue.pos = n; });
         // Board order of statuses for the saved projects and those of my issues (at most 5); asked again only when that set changes.
         const orderKeys = [...new Set([...projectKeys(s.project), ...issues.map((i) => i.key.split("-")[0])])].slice(0, 5).join(",");
         if (orderKeys !== this.orderKeys) { this.statusOrder = await boardOrder(base, creds.auth, orderKeys.split(",").filter(Boolean)); this.orderKeys = orderKeys; }
@@ -428,7 +432,7 @@ export default class Jira extends View {
   }
 
   async saveCache(s) {
-    const slim = (i) => ({ key: i.key, sprint: i.sprint ? { id: i.sprint.id, name: i.sprint.name, state: i.sprint.state } : null, fields: {
+    const slim = (i) => ({ key: i.key, pos: i.pos, sprint: i.sprint ? { id: i.sprint.id, name: i.sprint.name, state: i.sprint.state } : null, fields: {
       summary: i.fields.summary, labels: i.fields.labels, updated: i.fields.updated, created: i.fields.created,
       status: i.fields.status && { id: i.fields.status.id, name: i.fields.status.name, statusCategory: { key: i.fields.status.statusCategory?.key } },
       issuetype: i.fields.issuetype && { id: i.fields.issuetype.id, name: i.fields.issuetype.name, iconUrl: i.fields.issuetype.iconUrl, subtask: i.fields.issuetype.subtask },
@@ -477,11 +481,14 @@ export default class Jira extends View {
       ?? 1000 + 100 * (CAT_ORDER[status?.statusCategory?.key] ?? 3) + (named < 0 ? NAME_ORDER.length : named);
   }
 
-  // Groups my issues by the picked field and sorts every list by the picked date, newest first. Run by render()
+  // Groups my issues by the picked field and sorts every list: in Jira's rank order (as the board shows them),
+  // or by the picked date, newest first. Run by render()
   // when the data or those settings changed (so every copy of the mod follows a change made in one).
   regroup() {
-    const s = this.settings(), by = s.groupBy ?? "sprint", field = s.sort === "created" ? "created" : "updated";
-    const newest = (a, b) => timeOf(b.fields[field]) - timeOf(a.fields[field]);
+    const s = this.settings(), by = s.groupBy ?? "sprint", sort = sortOf(s);
+    const field = sort === "created" ? "created" : "updated";
+    const newest = sort === "rank" ? (a, b) => (a.pos ?? 1e9) - (b.pos ?? 1e9)
+      : (a, b) => timeOf(b.fields[field]) - timeOf(a.fields[field]);
     const rank = (i) => RANK[i.fields.status?.statusCategory?.key] ?? 2;
     const groups = new Map();
     for (const issue of this.mine) {
@@ -495,8 +502,8 @@ export default class Jira extends View {
       groups.get(id).issues.push(issue);
     }
     this.groups = [...groups.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, undefined, { numeric: true }));
-    // In a sprint: in progress first, then to do, each by date.
-    for (const g of this.groups) g.issues.sort(by === "sprint" ? (a, b) => rank(a) - rank(b) || newest(a, b) : newest);
+    // In a sprint, by date: in progress first, then to do, each by date. By rank: only by rank.
+    for (const g of this.groups) g.issues.sort(by === "sprint" && sort !== "rank" ? (a, b) => rank(a) - rank(b) || newest(a, b) : newest);
     // One backlog section per project, in the order the keys were saved.
     this.backlogGroups = projectKeys(s.project).map((k) => ({ id: k, name: `${k} backlog`,
       issues: this.backlog.filter((i) => i.key.startsWith(k + "-")).sort(newest) })).filter((g) => g.issues.length);
@@ -654,15 +661,15 @@ export default class Jira extends View {
       .when(count !== null, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(String(count))));
     const title = (text) => div().px(8).pt(6).pb(2).text_size(11).font_semibold().text_color(t.dim).child(text);
     const catColor = (cat) => cat === "indeterminate" ? t.working : cat === "done" ? t.done : t.foreground;
-    const s = this.settings(), sort = s.sort === "created" ? "created" : "updated", backlogOn = s.backlog !== false;
+    const s = this.settings(), sort = sortOf(s), backlogOn = s.backlog !== false;
     const set = (patch) => setShared(SETTINGS, { ...this.settings(), ...patch });
     return v_flex().id("filter-menu").absolute().top(82).right(8).w(230).max_h(360).overflow_y_scroll().p(4).gap(1)
       .rounded(8).border_1().border_color(t.border).bg(t.popover).shadow_lg()
       .on_mouse_down_out((_e, cx) => { this.filterOpen = false; this.filterClosedAt = Date.now(); cx.notify(); })
       // The popover floats over issue rows: without this the press falls through and opens Jira.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .child(title("SORT (NEWEST FIRST)"))
-      .children([["updated", "Updated"], ["created", "Created"]].map(([key, label]) =>
+      .child(title("SORT"))
+      .children([["rank", "Jira board order"], ["updated", "Updated (newest)"], ["created", "Created (newest)"]].map(([key, label]) =>
         row(`filter-sort-${key}`, sort === key, label, t.foreground, null, () => set({ sort: key }))))
       .child(title("GROUP BY"))
       .children([["sprint", "Sprint"], ["status", "Status"], ["parent", "Parent (epic, story)"], ["none", "None"]].map(([key, label]) =>
