@@ -132,7 +132,8 @@ highlight.js's line-by-line Markdown colours (headings, `code`, **bold**, links,
 `.env*` files (any name starting with `.env`: `.env.local`, `.env-local`, `.envrc`; also `*.env`) are drawn by the
 mod's own view too (below), coloured line by line by highlight.js's dotenv rules (key, `=`, value, number or
 boolean, `$VAR`, `export`, comments), so one unbalanced quote in a value (`PASS=it's`) colours only its own line, not the rest of the file
-as a multi-line grammar would; their Edit opens the editor as plain text for the same reason.
+as a multi-line grammar would. Their Edit opens the editor with the bash grammar (`KEY=value` is its assignment);
+a file with an unbalanced quote on any non-comment line (also a multi-line quoted value) opens as plain text for the same reason.
 
 A Python triple-quoted string (docstring) may span lines: the view works out once per file which lines start inside
 one, so its text is drawn as a comment with plain quotes on every line, and a backtick is no quote in Python.

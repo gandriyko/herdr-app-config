@@ -275,8 +275,12 @@ export class FileTab {
   // The file in the built-in editor: editable when `editable`, ⌘S (or the Save button) writes it.
   makeEditor(focus = true) {
     const t = theme(), path = this.req.path, name = path.split("/").pop(), ext = name.includes(".") ? name.split(".").pop() : "txt";
-    // .env while editing: plain text (a grammar spanning lines breaks on one bad quote).
-    const language = name.startsWith(".env") ? "text" : LANG[ext] ?? ext;
+    // .env while editing: the bash grammar (KEY=value is its assignment). A grammar spans lines, so one unbalanced
+    // quote would colour the rest of the file as a string: such a file opens as plain text.
+    // ponytail: quotes counted per line, so a multi-line quoted value (a PEM key) also falls back to plain text.
+    const even = (l, q) => l.split(q).length % 2 === 1;
+    const balanced = (s) => s.split("\n").every(l => /^\s*#/.test(l) || (even(l, "'") && even(l, '"')));
+    const language = name.startsWith(".env") || ext === "env" ? (balanced(this.text) ? "bash" : "text") : LANG[ext] ?? ext;
     this.code = EditorState.new({ language, readonly: !this.editable, value: this.text,
       font_family: settings().font_family, font_size: FONT, soft_wrap: this.wrap,
       syntax: editorSyntax(t) });
