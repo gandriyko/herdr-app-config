@@ -2,7 +2,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
-import { agents, terminals, panes, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
 import { AskingTracker } from "./asking.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
@@ -957,11 +957,16 @@ export default class Board extends View {
     };
 
     // opts: nested = drawn inside a parent.
+    // The agent being worked with. The board is an overlay that holds the keyboard, so agents()'s `focused`
+    // is false for all; focused() still names the pane under the window (its agent, else its terminal).
+    const cur = focused();
+    const curAddr = cur?.agent ?? cur?.terminal ?? null;
     const card = (r, opts = {}) => {
       const a = r.a;
       const sub = opts.nested ? null : r.sub;
       const blocked = a.status === "blocked";
       const on = this.sel === a.address;
+      const current = a.focused || a.address === curAddr;
       const pic = icon(a.program, 16, t.foreground);
       const g = glyph(t, a.status, ICONS);
       return v_flex()
@@ -971,11 +976,12 @@ export default class Board extends View {
         .py(8)
         .px(9)
         .rounded(7)
-        // The agent being worked with (agents().focused) has the selected fill, as in agents-copy; blocked keeps
-        // its tint. The keyboard selection is the accent border.
-        .bg(blocked ? t.blocked + "14" : a.focused ? t.selected : t.raised)
+        // The agent being worked with: an accent tint and a soft accent border (the theme's selected colour is
+        // too close to the raised card fill to see); blocked keeps its tint. The keyboard selection is the
+        // solid accent border.
+        .bg(blocked ? t.blocked + "14" : current ? t.accent + "38" : t.raised)
         .border_1()
-        .border_color(on ? t.accent : blocked ? t.blocked + "66" : a.focused ? t.selected : t.border)
+        .border_color(on ? t.accent : blocked ? t.blocked + "66" : current ? t.accent + "99" : t.border)
         .cursor_pointer()
         .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
         .on_click((_e, cx) => (this.justDismissed() ? null : this.go(a, cx)))
