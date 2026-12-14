@@ -7,7 +7,7 @@ import { AskingTracker } from "./asking.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
 import { PR_FILTERS, duration, glyph, icon, keepAndFocus, prColor, termStatus } from "./card.js";
-import { CHECKS_WORD, RECHECK, askAgain, branchKey, jiraProjects, kickPrs, namedKey, newPrState, prOf } from "./prs.js";
+import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 
 const ICONS = "mods/agents-board/";
 const SEND_TIMEOUT = 3000; // ms a reply `hc send` may wait for the agent's input line to clear (a normal send takes < 1 s)
@@ -560,10 +560,12 @@ export default class Board extends View {
     for (const ad of this.wasWorking) if (!working.has(ad) && askAgain(this.pr, placeOf.get(ad))) stopped = true;
     this.wasWorking = working;
     if (stopped) { this.kick(cx); cx.timer.after(RECHECK + 1000, (cx) => this.kick(cx)); }
-    const prFor = (a) => prOf(this.pr, placeOf.get(a.address));
-    // The Jira pill (only with a site): the key the agent names, else its branch's (da-20457-fix -> DA-20457).
-    const jiraFor = (a) =>
-      jiraSite ? (placeOf.get(a.address)?.key ?? textKey(a)) ?? branchKey(placeOf.get(a.address)?.branch) : null;
+    // The PR pill and the Jira pill's key (only with a site) by the rule shared with agents-copy (prRules).
+    const textOf = (a) =>
+      [a.title, a.tab_name, a.name, termBy.get(a.address)?.report, termBy.get(a.address)?.title].filter(Boolean).join("\n").toUpperCase();
+    const rules = prRules(this.pr, list, placeOf, textOf, (a) => textKey(a));
+    const prFor = rules.prFor;
+    const jiraFor = (a) => (jiraSite ? rules.jiraFor(a) : null);
 
     // One record per agent with everything the card shows.
     const info = (a) => {
@@ -636,10 +638,17 @@ export default class Board extends View {
       this.kidsOf = kidsOf;
     }
 
+    // Search text, as in agents-copy: the agent's and its terminal's name, template, program, title and report,
+    // the space, tab and repo names, and the names of its sub-agents (so a parent is found by a helper's name).
+    const own = (k) => (k ? [k.name, k.template, k.program?.name, k.title, k.report] : []);
+    const searchText = (r) =>
+      [...own(r.a), ...own(termBy.get(r.a.address)), r.a.space_name, r.a.tab_name, r.repo, r.tabShown, r.report,
+        ...(this.kidsOf.get(r.a.address) ?? []).flatMap((c) => own(termBy.get(c)))]
+        .filter((s) => typeof s === "string" && s).join("\n").toLowerCase();
     const matches = (r) => {
       if (flSpace && r.a.space !== flSpace) return false;
       if (fl.pr !== "any" && !(fl.pr === "with" ? r.pr : fl.pr === "failing" ? r.pr?.c === "fail" : !r.pr)) return false;
-      if (this.q && ![r.program, r.a.space_name, r.a.tab_name, r.repo, r.tabShown, r.report].join("\n").toLowerCase().includes(this.q)) return false;
+      if (this.q && !searchText(r).includes(this.q)) return false;
       return true;
     };
     const shown = all.filter(matches);
@@ -962,9 +971,11 @@ export default class Board extends View {
         .py(8)
         .px(9)
         .rounded(7)
-        .bg(blocked ? t.blocked + "14" : t.raised)
+        // The agent being worked with (agents().focused) has the selected fill, as in agents-copy; blocked keeps
+        // its tint. The keyboard selection is the accent border.
+        .bg(blocked ? t.blocked + "14" : a.focused ? t.selected : t.raised)
         .border_1()
-        .border_color(on ? t.accent : blocked ? t.blocked + "66" : t.border)
+        .border_color(on ? t.accent : blocked ? t.blocked + "66" : a.focused ? t.selected : t.border)
         .cursor_pointer()
         .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
         .on_click((_e, cx) => (this.justDismissed() ? null : this.go(a, cx)))

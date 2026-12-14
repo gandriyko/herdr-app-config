@@ -6,7 +6,7 @@ import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, duration, glyph, icon, keepAndFocus, prColor, termStatus } from "./card.js";
-import { CHECKS_WORD, RECHECK, askAgain, branchKey, jiraProjects, kickPrs, namedKey, newPrState, prOf } from "./prs.js";
+import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
 function find(node, id) {
@@ -576,15 +576,6 @@ export default class Agents extends View {
       this.placesKey = placesKey;
       if (!collapsed) this.kick(cx);
     }
-    // Agents sharing a folder and branch share its PR. When the branch names a Jira key (DA-20457) and some
-    // of those agents mention it (title, report, tab, name), only they get the chip; if none does, all keep it.
-    const placeKey = (p) => p && `${p.cwd}\n${p.branch}`;
-    const byPlace = new Map();
-    for (const a of list) {
-      const k = placeKey(placeOf.get(a.address));
-      if (k) byPlace.set(k, [...(byPlace.get(k) ?? []), a]);
-    }
-    const mentions = (a, key) => textOf(a).includes(key);
     // An agent with no PR chip that stops working may have just opened a PR: ask its repo now and once more
     // RECHECK later (askAgain in ./prs.js).
     const working = new Set(list.filter((a) => a.status === "working").map((a) => a.address));
@@ -592,36 +583,8 @@ export default class Agents extends View {
     for (const ad of this.wasWorking) if (!working.has(ad) && askAgain(this.pr, placeOf.get(ad))) stopped = true;
     this.wasWorking = working;
     if (stopped && !collapsed) { this.kick(cx); cx.timer.after(RECHECK + 1000, (cx) => this.kick(cx)); }
-    // The Jira key of the agent's branch, when the rule above gives it to this agent (else null).
-    const keyFor = (a) => {
-      const p = placeOf.get(a.address);
-      const key = branchKey(p?.branch);
-      const mates = key ? byPlace.get(placeKey(p)) ?? [] : [];
-      if (!key || mates.length < 2) return key ?? null;
-      // ponytail: none mentions it, so all share it; a stale session title (DA-20569) must not hide the branch's PR.
-      return mates.some((m) => mentions(m, key)) && !mentions(a, key) ? null : key;
-    };
-    // An agent that names a Jira key gets the PR of that key's branch (prOf); without one (or naming none) it
-    // shares the branch's PR by the rule above.
-    const prFor = (a) => {
-      const p = placeOf.get(a.address);
-      if (!p) return null;
-      const own = p.key && prOf(this.pr, p);
-      if (own) return own;
-      const pr = prOf(this.pr, { ...p, key: null });
-      return pr && (!branchKey(p.branch) || keyFor(a)) ? pr : null;
-    };
-    // The Jira chip (only with a site): the key the agent names, else its branch's key. When the named key
-    // has no PR but the agent shows its branch's PR, the chip follows that PR: a stale session title
-    // (DA-20569 on DA-20433-…, PR of the branch) must not name the task.
-    // ponytail: an agent on another agent's branch with no PR of its own yet shows the branch's key too.
-    const jiraFor = (a) => {
-      const p = placeOf.get(a.address);
-      const own = p?.key ?? textKey(a);
-      const bk = branchKey(p?.branch);
-      if (own && bk && own !== bk && !prOf(this.pr, p) && prFor(a)) return bk;
-      return own ?? keyFor(a);
-    };
+    // The PR chip and the Jira chip's key (only with a site) by the rule shared with agents-board (prRules).
+    const { prFor, jiraFor } = prRules(this.pr, list, placeOf, textOf, (a) => textKey(a));
 
     // The filter, before grouping. A space that's gone counts as none.
     const fl = filterOf();

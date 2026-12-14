@@ -27,7 +27,7 @@ Lists agents like the shipped `agents` panel, in Priority or Grouped by space, w
 
 ## Files
 - main.js: the view, popups, reminders.
-- prs.js: PR lookups per repo (through openPrs), the one-pass-at-a-time refresh (`kickPrs`) and Jira key helpers (state is kept by the view instance). Copy of `lib/prs.js`; edit it there and run `scripts/sync-lib`.
+- prs.js: PR lookups per repo (through openPrs), the one-pass-at-a-time refresh (`kickPrs`), the rule for which PR and Jira key a card shows (`prRules`) and Jira key helpers (state is kept by the view instance). Copy of `lib/prs.js`; edit it there and run `scripts/sync-lib`.
 - pr-badges.js: the cached open-PRs GraphQL call (`openPrs`), shared with agents-board, prs and jira (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
 - headline.js: the rule for a card's line 1 and line 2 and the report's plain text (`reportText`), shared with agents-board. Copy of `lib/headline.js`; edit it there and run `scripts/sync-lib`.
 - card.js: card pieces shared with agents-board (time in state, program icon, status glyph, PR colours, PR filter choices, a paneless sub-agent's status, `keepAndFocus` for opening one). Copy of `lib/card.js`; edit it there and run `scripts/sync-lib`.
