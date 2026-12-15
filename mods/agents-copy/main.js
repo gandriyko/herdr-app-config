@@ -1,7 +1,7 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, HoverCard, InputState } from "gpui-base";
+import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
@@ -117,6 +117,9 @@ export default class Agents extends View {
     this.q = "";
     this.searchOpen = false;
     this.wheelAt = 0; // last wheel event over the list (ms): hover is ignored while it scrolls
+    // The list's position lives in the view, not in the element's frame state, so it survives a redraw.
+    this.listScroll = ScrollHandle.new();
+    localStorage.removeItem("scrollDebug"); // ponytail: drops a debug key from 2026-12-15; delete this line later
     this.expandSeq = 0;
     this.expanded = null; // the card opened with its eye button
     this.expandKey = null;
@@ -1080,6 +1083,7 @@ export default class Agents extends View {
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always")
+        .track_scroll(this.listScroll)
         .on_scroll_wheel((_e, cx) => { this.wheelAt = Date.now(); if (this.hovered) { this.hovered = null; cx.notify(); } })
         .children(rows))
       .when(collapsed, (el) =>
