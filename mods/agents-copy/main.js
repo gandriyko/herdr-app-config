@@ -6,7 +6,7 @@ import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, keepAndFocus, prColor, statusColor, termStatus } from "./card.js";
-import { liveWaiting, markWaiting, toggleWaiting } from "./waiting.js";
+import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
@@ -98,7 +98,7 @@ function openBoard() {
 
 export default class Agents extends View {
   init(_props, cx) {
-    if (props()?.sortMenu || props()?.filterMenu) return;
+    if (props()?.sortMenu || props()?.filterMenu || props()?.agentMenu) return;
     this.live = true;
     this.placesKey = "";
     this.folded = new Set();
@@ -350,6 +350,24 @@ export default class Agents extends View {
       .children(REMINDS.map((m) => this.menuRow(t, `remind-${m}`, m ? `${m} min` : "Off", remindMinutes() === m, () => setShared("agents-copy.remind", m))));
   }
 
+  // A card's "…" menu. Waiting on a person or on QA (shared with agents-board, waiting.js): a checked row unmarks,
+  // the other reason switches the mark; not while working (work ends the mark at once). Then pin or unpin.
+  agentMenu(t, m) {
+    const done = (act) => () => { act(); closeOverlay(props().overlay); };
+    const row = (id, iconName, label, on, act) => h_flex().id(id).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
+      .text_color(t.foreground).hover((el) => el.bg(t.hover)).on_click(done(act))
+      .child(svg(`mods/agents-copy/${iconName}.svg`).size(14).flex_none().text_color(on ? SAND : t.muted))
+      .child(div().flex_1().truncate().child(label))
+      .when(on, (el) => el.child(svg("mods/agents-copy/check.svg").size(14).flex_none().text_color(t.foreground)));
+    return v_flex().w_full().p(5).bg(t.popover).text_size(12.8)
+      .when(!m.working, (el) => el
+        .children(Object.entries(WAIT).map(([reason, w]) => row(`wait-${reason}`, w.icon, w.label, m.waiting === reason,
+          () => toggleWaiting(m.address, m.turn, reason))))
+        .child(div().h(1).my(4).bg(t.border)))
+      .child(row("pin", m.pinned ? "pin-off" : "pin", m.pinned ? "Unpin" : "Pin to the top", false,
+        () => run("terminal.pin", { terminal: m.address, pinned: !m.pinned })));
+  }
+
   menuRow(t, id, label, on, click) {
     return h_flex()
       .id(id)
@@ -505,7 +523,7 @@ export default class Agents extends View {
     const color = statusColor(t, a.status);
     if (a.status === "working") return svg("mods/agents-copy/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-    if (a.status === "waiting") return div().size(14).flex_none().rounded(7).bg(SAND).text_color(t.background).flex().items_center().justify_center().child(svg("mods/agents-copy/hourglass.svg").size(9));
+    if (a.status === "waiting") return div().size(14).flex_none().rounded(7).bg(SAND).text_color(t.background).flex().items_center().justify_center().tooltip(waitOf(a).label).child(svg(`mods/agents-copy/${waitOf(a).icon}.svg`).size(9));
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
@@ -516,6 +534,7 @@ export default class Agents extends View {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     if (props()?.filterMenu) return this.filterMenu(t);
+    if (props()?.agentMenu) return this.agentMenu(t, props().agentMenu);
     const collapsed = narrow();
     const sort = sortOf();
     const all = terminals();
@@ -763,41 +782,26 @@ export default class Agents extends View {
       }
       const when = this.since(a);
       const isPinned = a.pinned;
-      const pin = div()
-        .id(`pin-${a.address}`)
+      // One "…" button on hover opens the card menu (agentMenu): waiting on a person or on QA, pin.
+      const menuBtn = div()
+        .id(`menu-${a.address}`)
         .flex_none()
         .p(2)
         .rounded(4)
         .text_color(t.dim)
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(isPinned ? "Unpin" : "Pin to the top")
+        .tooltip("Wait, QA, pin")
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          run("terminal.pin", { terminal: a.address, pinned: !isPinned });
-          // The row moves away from under the pointer, and no hover-out comes.
+          const item = { address: a.address, turn: termBy.get(a.address)?.turn, pinned: Boolean(isPinned), working: a.status === "working",
+            waiting: a.status === "waiting" ? a.waitingFor ?? "person" : null };
+          openOverlay({ mod: "agents-copy", kind: "popup", width: 230, height: item.working ? 50 : 124, props: { agentMenu: item } });
+          // The row may move away from under the pointer, and no hover-out comes.
           this.hovered = null;
           cx.notify();
         })
-        .child(svg(`mods/agents-copy/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
-      // Waiting on another person, on/off (shared with agents-board, waiting.js); not while working: work
-      // ends the mark at once.
-      const waitBtn = a.status !== "working" && div()
-        .id(`wait-${a.address}`)
-        .flex_none()
-        .p(2)
-        .rounded(4)
-        .text_color(a.status === "waiting" ? SAND : t.dim)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(a.status === "waiting" ? "Not waiting anymore" : "Waiting on someone else")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          toggleWaiting(a.address, termBy.get(a.address)?.turn);
-          this.hovered = null; // the row moves to another section, from under the pointer
-          cx.notify();
-        })
-        .child(svg("mods/agents-copy/hourglass.svg").size(13));
+        .child(svg("mods/agents-copy/more.svg").size(13));
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       // A worktree's agent under its repo's header names its own space.
@@ -820,7 +824,7 @@ export default class Agents extends View {
       // headline's width.
       const timeOrPin = h_flex().flex_none().w(40).h(18).gap(1).items_center().justify_end().whitespace_nowrap().overflow_hidden()
         .text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim)
-        .children(this.hovered === a.address ? [waitBtn, pin].filter(Boolean) : [when ? duration(now - when) : ""]);
+        .children(this.hovered === a.address ? [menuBtn] : [when ? duration(now - when) : ""]);
       const picFold = (p) => div().id(`agent-fold-${a.address}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => {
           cx.stop_propagation();
@@ -846,7 +850,10 @@ export default class Agents extends View {
       // With no Jira or PR chip, the git branch (not a detached HEAD) as a grey pill, not clickable.
       const b = placeOf.get(a.address)?.branch;
       const branch = !pr && !jiraKey && b && b !== "HEAD" ? b : null;
-      const g =glyph(t, a.status, "mods/agents-copy/");
+      const g = glyph(t, a.status, "mods/agents-copy/", waitOf(a));
+      // Waiting on another person or QA: only the texts go grey, so it doesn't draw the eye; icons, chips and
+      // buttons keep their colours to stay readable.
+      const waiting = a.status === "waiting";
       const canPeek = !a.address.includes("/"); // the screen of another machine's agent isn't read
       const eye = this.eyeBtn(t, a.address);
       const msgBox = this.msgBox(t, a.address);
@@ -861,7 +868,7 @@ export default class Agents extends View {
         title: [
           // flex_1 + min_w(0) gives the hover card the row's width, so the trigger cuts off with "…".
           HoverCard.new(`ag-title-${a.address}`).flex_1().min_w(0).overflow_hidden().open_delay(1200).close_delay(100)
-            .trigger(div().w_full().min_w(0).truncate().text_color(t.foreground).font_semibold().child(lead))
+            .trigger(div().w_full().min_w(0).truncate().text_color(waiting ? t.dim : t.foreground).font_semibold().child(lead))
             // HoverCard draws no surface of its own: the fill, border and shadow are ours.
             .content(v_flex().max_w(320).gap(4).p(8).rounded(6).border(1).border_color(t.border).bg(t.popover).shadow_md()
               .text_size(12).line_height("16px")
@@ -883,8 +890,7 @@ export default class Agents extends View {
           .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
           .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
           .when(Boolean(space), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(space))),
-        // Waiting on another person: greyed out so it doesn't draw the eye.
-      }).when(a.status === "waiting", (el) => el.opacity(0.5)).mb(5));
+      }).mb(5));
     };
 
     // Groups in list order: repos/spaces (grouped) or priority sections. `rest` is

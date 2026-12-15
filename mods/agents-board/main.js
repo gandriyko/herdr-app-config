@@ -7,7 +7,7 @@ import { AskingTracker } from "./asking.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, keepAndFocus, prColor, statusColor, termStatus } from "./card.js";
-import { liveWaiting, markWaiting, toggleWaiting } from "./waiting.js";
+import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 
 const ICONS = "mods/agents-board/";
@@ -441,10 +441,10 @@ export default class Board extends View {
     cx.notify();
   }
 
-  // Marks or unmarks an agent as waiting on another person (shared with agents-copy, waiting.js); the
-  // redraw comes from the shared key changing.
-  toggleWait(a) {
-    toggleWaiting(a.address, terminals().find((x) => x.address === a.address)?.turn);
+  // Marks or unmarks an agent as waiting on another person or on QA (reason, shared with agents-copy,
+  // waiting.js); the redraw comes from the shared key changing.
+  toggleWait(a, reason = "person") {
+    toggleWaiting(a.address, terminals().find((x) => x.address === a.address)?.turn, reason);
     this.hovered = null; // the card moves to another column, from under the pointer
   }
 
@@ -983,7 +983,8 @@ export default class Board extends View {
       // Under the pointer: only this card shows the waiting button (`w` works on the selected card anyway).
       const lit = this.hovered === a.address;
       const pic = icon(a.program, 16, t.foreground);
-      const g = glyph(t, a.status, ICONS);
+      const g = glyph(t, a.status, ICONS, waitOf(a));
+      const waiting = a.status === "waiting";
       return v_flex()
         .id(`card-${a.address}`)
         // The pointer's card: it shows the waiting button (with the keyboard's card).
@@ -1004,10 +1005,10 @@ export default class Board extends View {
         .bg(blocked ? t.blocked + "14" : current ? t.accent + "38" : t.raised)
         .border_1()
         .border_color(on ? t.accent : blocked ? t.blocked + "66" : current ? t.accent + "99" : t.border)
-        // Waiting on another person: greyed out so it doesn't draw the eye; whole again under the pointer.
-        .when(a.status === "waiting", (el) => el.opacity(0.5))
+        // Waiting on another person or QA: only the texts go grey (`waiting` below), so it doesn't draw the eye;
+        // icons, pills and buttons keep their colours to stay readable.
         .cursor_pointer()
-        .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover).opacity(1))
+        .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
         .on_click((_e, cx) => (this.justDismissed() ? null : this.go(a, cx)))
         .child(
           h_flex()
@@ -1025,7 +1026,7 @@ export default class Board extends View {
                   h_flex()
                     .gap(7)
                     .items_center()
-                    .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(a.paneless ? a.name : r.repo || (dropKey(a.space_name ?? "", r.jira) || a.space_name) || r.tabShown || r.program))
+                    .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(waiting ? t.dim : t.foreground).child(a.paneless ? a.name : r.repo || (dropKey(a.space_name ?? "", r.jira) || a.space_name) || r.tabShown || r.program))
                     .when(Boolean(a.space_name && r.tabShown), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(`/ ${r.tabShown}`)))
                     .when(Boolean(r.jira), (el) => el.child(jiraPill(r)))
                     .when(Boolean(r.pr), (el) => el.child(prPill(r)))
@@ -1045,16 +1046,17 @@ export default class Board extends View {
                         .overflow_hidden()
                         .text_size(12)
                         .line_height("17px")
-                        .text_color(r.report ? (blocked ? t.blocked : t.muted) : t.dim)
+                        .text_color(r.report && !waiting ? (blocked ? t.blocked : t.muted) : t.dim)
                         .child(r.report || r.program || " "),
                     )
-                    // Waiting on another person: on/off, only on the card under the pointer (`lit`), not while working:
-                    // work ends the mark at once. Elsewhere an empty slot of the same size keeps line 2's width,
-                    // so the text doesn't reflow on hover.
-                    .when(a.status !== "working" && !lit, (el) => el.child(div().flex_none().w(28)))
-                    .when(a.status !== "working" && lit, (el) => el.child(
-                        div()
-                          .id(`wait-${a.address}`)
+                    // Waiting on another person (hourglass, w) or on QA (flask, q): on/off, only on the card under the
+                    // pointer (`lit`), not while working: work ends the mark at once. The other button switches the
+                    // reason. Elsewhere an empty slot of the same size keeps line 2's width, so the text doesn't reflow on hover.
+                    .when(a.status !== "working" && !lit, (el) => el.child(div().flex_none().w(56)))
+                    .when(a.status !== "working" && lit, (el) => el.children([["person", "w"], ["qa", "q"]].map(([reason, key]) => {
+                      const on = a.status === "waiting" && waitOf(a) === WAIT[reason];
+                      return div()
+                          .id(`wait-${reason}-${a.address}`)
                           .flex_none()
                           .size(28)
                           .my(-6)
@@ -1063,15 +1065,15 @@ export default class Board extends View {
                           .items_center()
                           .justify_center()
                           .cursor_pointer()
-                          .text_color(a.status === "waiting" ? SAND : t.muted)
+                          .text_color(on ? SAND : t.muted)
                           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                          .tooltip(a.status === "waiting" ? "Not waiting anymore (w)" : "Waiting on someone else (w)")
+                          .tooltip(`${on ? WAIT[reason].off : WAIT[reason].label} (${key})`)
                           .on_click((_e, cx) => {
                             cx.stop_propagation();
-                            this.toggleWait(a);
+                            this.toggleWait(a, reason);
                           })
-                          .child(svg(ICONS + "hourglass.svg").size(15)),
-                    ))
+                          .child(svg(`${ICONS}${WAIT[reason].icon}.svg`).size(15));
+                    })))
                     .child(
                         div()
                           .id(`reply-${a.address}`)
@@ -1207,9 +1209,10 @@ export default class Board extends View {
           if (a) this.openReply(a, cx);
           return cx.stop_propagation();
         }
-        if (k === "w" && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
+        // w: waiting on another person, q: waiting for QA.
+        if ((k === "w" || k === "q") && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
           const a = agentBy.get(this.sel);
-          if (a && a.status !== "working") this.toggleWait(a);
+          if (a && a.status !== "working") this.toggleWait(a, k === "q" ? "qa" : "person");
           return cx.stop_propagation();
         }
         const empty = !this.input.value();

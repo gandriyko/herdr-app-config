@@ -62,10 +62,10 @@ export const statusColor = (t, s) => (s === "waiting" ? SAND : t[s] ?? t.dim);
 
 // The card's status glyph: spinner (working), pulsing "?" (blocked), hourglass (waiting on another person),
 // check (unseen done), nothing (idle). dir: the mod's own folder ("mods/<name>/") holding spinner.svg,
-// check.svg and hourglass.svg.
-export function glyph(t, status, dir) {
-  // Waiting: an hourglass in a sand circle, the same size as the "?" and the check.
-  if (status === "waiting") return div().flex_none().size(16).rounded(8).bg(SAND).text_color(t.background).flex().items_center().justify_center().tooltip("Waiting on someone else").child(svg(dir + "hourglass.svg").size(10));
+// check.svg, hourglass.svg and flask.svg. wait: waiting.js's waitOf(agent), what it waits on.
+export function glyph(t, status, dir, wait = { icon: "hourglass", label: "Waiting on someone else" }) {
+  // Waiting: an hourglass (a person) or a flask (QA) in a sand circle, the same size as the "?" and the check.
+  if (status === "waiting") return div().flex_none().size(16).rounded(8).bg(SAND).text_color(t.background).flex().items_center().justify_center().tooltip(wait.label).child(svg(`${dir}${wait.icon}.svg`).size(10));
   if (status === "working") return svg(dir + "spinner.svg").size(13).flex_none().text_color(t.working).spin(900);
   if (status === "blocked") return div().flex_none().size(16).rounded(8).bg(t.blocked).text_color(t.background).text_size(11).font_bold().flex().items_center().justify_center().loop("opacity", { from: 1, to: 0.55, period: 1400 }).child("?");
   // Unread: a check in an accent circle (same size as the "?"), the only mark that sets it apart from a seen card.
