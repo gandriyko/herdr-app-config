@@ -182,7 +182,7 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
-- Shared state `files-copy.open` ({ space, root, on, path, line?, col?, find?, ts }; line and col 1-based; find: { q, case, word, regex } the find row opens with): written by the panel on a click, by link.js (and by
+- Shared state `files-copy.open` ({ space, root, on, path, line?, col?, end?, find?, ts }; line, col and end 1-based, end = last line of a selected range; find: { q, case, word, regex } the find row opens with): written by the panel on a click, by link.js (and by
   wb-diff's Open in Files button: a documented contract, keep the shape), read by that space's file tab.
 - Shared state `files-copy.changed` ([{ on, from, to, ts } or { on, made, dir, ts }], full paths, `to` null for the Trash;
   the last 20): written by the new / rename / trash dialog, read by the panel and the file tab.
@@ -203,5 +203,5 @@ Each jump runs one `uvx --with jedi python -c …` (20 s timeout, one at a time)
 0.3–2 s; the status line under the code says why a jump failed. The pointer-to-name mapping assumes a
 monospace font at 0.6 em (JetBrains Mono, Menlo, SF Mono); a tab character is drawn as 4 spaces.
 - The tree refreshes by itself (watch, every 10 s) only while the window is focused, and waits 5× the length of a load slower than 0.5 s (at most 60 s); the search's re-run on file changes waits for focus too, and the open file's disk check pauses while the window is not visible.
-- The mouse's back and forward buttons in the file tab work as ⌘[ / ⌘]. A ⌘-clicked terminal link may end in `:12`, `:12:5`, `:12-20` or `#L12-L20`.
+- The mouse's back and forward buttons in the file tab work as ⌘[ / ⌘]. A ⌘-clicked terminal link may end in `:12`, `:12:5`, `:12-20` or `#L12-L20`; a range opens with its lines selected. A relative path missing under the terminal's cwd opens the repo's file whose path ends with it (`git ls-files`, first match), since agents write paths from a sub-project's root.
 - Back / forward (mouse buttons, ⌘[ / ⌘], the header arrows) steps through every place the viewer showed: files opened from the tree, search or a terminal link, and go-to-definition jumps (the last 50). The mouse buttons over the side panel do the same for the space's viewer (`files-copy.nav`). Mouse back with no earlier place closes the viewer (not the space's only tab); ⌘[ and the arrow do not.

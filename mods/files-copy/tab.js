@@ -43,7 +43,8 @@ const wordAt = (text, offset) => {
   return { start, end };
 };
 // A request's 1-based line:col (from a terminal link) as open()'s 0-based position, or null.
-const lineAt = req => (req?.line ? { line: req.line - 1, col: Math.max(0, (req.col ?? 1) - 1) } : null);
+// A `path:12-20` range adds end (0-based, last line included).
+const lineAt = req => (req?.line ? { line: req.line - 1, col: Math.max(0, (req.col ?? 1) - 1), end: req.end > req.line ? req.end - 1 : null } : null);
 // Image files are shown as pictures (drawn from copies, see markdown.js).
 const RASTER = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
@@ -160,6 +161,10 @@ export class FileTab {
         this.lines = text.split("\n").map(l => l.replace(/\r$/, "").replace(/\t/g, "    "));
         // History entries carry `top` (their mark may be null: a file opened from the panel has none).
         if (at && "top" in at) { this.mark = at.mark; this.scrollY = at.top || 0; }
+        else if (at?.end != null) { // a range: its lines selected, the first one centred
+          const e = Math.min(at.end, this.lines.length - 1);
+          this.anchor = { line: at.line, col: 0 }; this.caret = { line: e, col: this.lines[e].length }; this.centre = at.line;
+        }
         else if (at) { this.mark = { line: at.line, ...wordAt(this.lines[at.line] ?? "", at.col) }; this.centre = at.line; }
         this.caretToMark();
         this.handle.focus();
