@@ -56,9 +56,6 @@ export const PR_FILTERS = [
   { id: "none", label: "No PR" },
 ];
 
-// A PR chip's colour by its checks state (prs.js: fail | pass | pending | none).
-export const prColor = (t) => ({ fail: t.blocked, pass: t.done, pending: t.working, none: t.muted });
-
 export function duration(ms) {
   const m = Math.floor(ms / 60000);
   if (m < 1) return "<1m";

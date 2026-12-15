@@ -3,7 +3,21 @@
 // keeps the state from newPrState().
 // The PR list is openPrs (./pr-badges.js, copy of lib/pr-badges.js): the same cached gh GraphQL request the prs and
 // jira mods send, so gh's disk cache answers whichever mod asks second within 60 s.
-import { openPrs } from "./pr-badges.js";
+import { approval, copilotBadge, isCopilot, openPrs } from "./pr-badges.js";
+
+// A PR pill's state, one colour each (prStateColor): "fail" red: checks fail, changes requested, Copilot left open
+// High/Medium threads or a conflict; "pending" yellow: checks run or Copilot hasn't reviewed yet; "review" blue: all
+// good, only a human approval is missing; "ready" green: approved too; "none" grey: no checks, or a draft.
+export const prStateColor = (t, s) => ({ fail: t.blocked, pending: t.working, review: t.ansi4 ?? t.accent, ready: t.done }[s] ?? t.muted);
+
+// A PR pill's tooltip: the state and what makes it so.
+export const prTip = (pr) => `PR #${pr.n} · ${{
+  fail: ["checks failing", pr.ch && "changes requested", pr.cp && "Copilot: open High/Medium threads", pr.cf && "conflicts with the base branch"]
+    .filter((x, i) => i > 0 ? x : pr.c === "fail").join(" · "),
+  pending: pr.c === "pending" ? "checks running" : "checks passed · waiting for Copilot's review",
+  review: "checks passed, Copilot clean · waiting for a human approval",
+  ready: `ready to merge: checks passed, Copilot clean, approved by ${pr.rd}`,
+}[pr.s] ?? (pr.dr ? "draft" : "no checks")}`;
 
 export const CHECKS_WORD = { fail: "failing", pass: "passing", pending: "pending", none: "none" };
 const MAX_COMMON = 200;
@@ -230,7 +244,16 @@ export async function refreshPrs(st, places, exec, alive) {
     }
     try {
       const prs = {};
-      for (const pr of list) prs[pr.headRefName] = { n: pr.number, c: CHECKS[pr.statusCheckRollup[0]?.state] ?? "none" };
+      // s: the pill's state (prStateColor). ch: changes requested; cp: Copilot's open High/Medium threads; cf: a conflict;
+      // dr: a draft; rd: the approvers' logins.
+      for (const pr of list) {
+        const c = CHECKS[pr.statusCheckRollup[0]?.state] ?? "none", cpLevel = copilotBadge(pr, pr.cpUrls).level, ap = approval(pr);
+        const ch = ap === "changes", cp = cpLevel === "high", cf = pr.mergeable === "CONFLICTING", dr = Boolean(pr.isDraft);
+        const by = (pr.reviews ?? []).filter((v) => v.state === "APPROVED" && !isCopilot(v.author)).map((v) => v.author?.login).filter(Boolean);
+        const s = c === "fail" || ch || cp || cf ? "fail" : dr || c === "none" ? "none" : c === "pending" || !(cpLevel === "ok" || cpLevel === "low") ? "pending"
+          : ap === "approved" ? "ready" : "review";
+        prs[pr.headRefName] = { n: pr.number, c, s, ch, cp, cf, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "" };
+      }
       r.prs = prs;
       // From when gh started, with slack so the 30 s tick lands on the mark; a PR on a candidate branch is checked every 60 s, none every 5 min.
       const found = cands.some((b) => prs[b]) || keys.some((k) => Object.keys(prs).some((b) => keyIn(b, k)));

@@ -6,9 +6,9 @@ import { agents, terminals, panes, focused, spaces, run, theme, settings, shared
 import { AskingTracker } from "./asking.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, prColor, shareJiraKeys, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
-import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
+import { RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 
 const ICONS = "mods/agents-board/";
 const SEND_TIMEOUT = 3000; // ms a reply `hc send` may wait for the agent's input line to clear (a normal send takes < 1 s)
@@ -773,7 +773,6 @@ export default class Board extends View {
     }
     const setFilter = (patch) => setShared("agents-board.filter", { space: flSpace, pr: fl.pr, ...patch });
 
-    const PR_COLOR = prColor(t);
     // A small pill in line 1 (PR, Jira), as in agents-copy: ⌘-click runs act without reaching the card; a
     // plain click goes to the card (to the agent), so a missed click doesn't open the browser. With ⌘ held
     // the pills get a border and a hover fill.
@@ -807,10 +806,10 @@ export default class Board extends View {
     const prPill = (r) => {
       const pr = r.pr;
       const cwd = placeOf.get(r.a.address)?.cwd;
-      return pill(`pr-${r.a.address}`, PR_COLOR[pr.c], `PR #${pr.n} · checks ${CHECKS_WORD[pr.c]}`,
+      // The colour is the state (prStateColor: red, yellow, blue, green, grey); the tooltip says why (prTip).
+      return pill(`pr-${r.a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
-        .when(pr.c === "pass", (el) => el.child(svg(ICONS + "check.svg").size(10).flex_none()))
         .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none()))
         .when(pr.c === "pending", (el) => el.child(svg(ICONS + "spinner.svg").size(10).flex_none().spin(900)));
     };

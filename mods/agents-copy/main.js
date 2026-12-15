@@ -5,9 +5,9 @@ import { v_flex, h_flex, Input, HoverCard, InputState } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, prColor, shareJiraKeys, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
-import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
+import { RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
 function find(node, id) {
@@ -724,7 +724,6 @@ export default class Agents extends View {
       if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
     }
 
-    const PR_COLOR = prColor(t);
     // A small pill on the chip row, tinted by color.
     const pill = (color) => h_flex()
       .h(16)
@@ -749,10 +748,10 @@ export default class Agents extends View {
       .on_click((e, cx) => { if (!e.modifiers.platform) return; cx.stop_propagation(); act(); });
     const prChip = (a, pr) => {
       const cwd = placeOf.get(a.address)?.cwd;
-      return chip(`pr-${a.address}`, PR_COLOR[pr.c], `PR #${pr.n} \u00b7 checks ${CHECKS_WORD[pr.c]}`,
+      // The colour is the state (prStateColor: red, yellow, blue, green, grey); the tooltip says why (prTip).
+      return chip(`pr-${a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
-        .when(pr.c === "pass", (el) => el.child(svg("mods/agents-copy/check.svg").size(10).flex_none()))
         .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none()))
         .when(pr.c === "pending", (el) => el.child(svg("mods/agents-copy/spinner.svg").size(10).flex_none().spin(900)));
     };
