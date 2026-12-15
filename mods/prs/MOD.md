@@ -25,7 +25,7 @@ GitHub. Pictures that need a GitHub login (private attachments) show as their al
 - ai.js: AI model settings and runner shared across mods (copy of `lib/ai.js`; edit it there and run `scripts/sync-lib`): claude/codex CLIs or a local server.
 - markdown.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
 - highlight.js: syntax colours of code blocks (copy of `lib/highlight.js`).
-- approved.svg, changes.svg, conflict.svg, copy.svg, draft.svg, plus.svg, pr.svg, refresh.svg, review.svg, session.svg, spinner.svg: status and button icons.
+- approved.svg, changes.svg, conflict.svg, copy.svg, draft.svg, plus.svg, pr.svg, refresh.svg, review.svg, session.svg, spinner.svg: status and button icons; close.svg: the search field's clear button (shown while it has text).
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data

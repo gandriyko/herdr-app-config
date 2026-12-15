@@ -21,7 +21,7 @@ AI mode (the sparkles button next to the search scope): a separate box takes a q
 - markdown.js, highlight.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
 - claude-bg.js: copy of lib/claude-bg.js (stops a Claude session live in Claude's background before resume); edit lib/claude-bg.js, then scripts/sync-lib.
 - ai.js: copy of lib/ai.js (model registry, codex runner); edit lib/ai.js, then scripts/sync-lib.
-- icons/*.svg: back, copy, messages, play (resume), refresh, sparkles (AI mode), star, star-outline, title icons.
+- icons/*.svg: back, close (clears the search or the AI question; shown while the field has text), copy, messages, play (resume), refresh, sparkles (AI mode), star, star-outline, title icons.
 - icons/agents/*.svg: agent logos shown in each list row (claude, codex, opencode, copilot, pi, hermes; agent for any other), copied from Herdr's shipped `icons/` (codex without its white background).
 
 ## Settings and data

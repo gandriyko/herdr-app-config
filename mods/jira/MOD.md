@@ -28,7 +28,7 @@ The agent is picked in the settings form from Herdr's `knownAgents()` (installed
 ## Files
 - main.js: UI, Jira requests, Keychain access, settings form, PR lines.
 - pr-badges.js: CI, approval and Copilot badges and the cached open-PRs GraphQL call (`openPrs`), shared with prs (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
-- jira.svg, refresh.svg, session.svg, settings.svg, filter.svg, check.svg: icons.
+- jira.svg, refresh.svg, session.svg, settings.svg, filter.svg, check.svg: icons; close.svg: the search field's clear button (shown while it has text).
 - approved.svg, changes.svg, conflict.svg, draft.svg, spinner.svg: PR line icons, pr.svg: the issue's PR icon (copies of the prs mod's); goto.svg: the go-to button.
 - type-*.svg (task, bug, story, epic, subtask, customer, pmqa, security, investigation): fallback issue type icons, colored outlines like Jira's (full color, via image()).
 - gpui-kit.d.ts, jsconfig.json: editor typings only.

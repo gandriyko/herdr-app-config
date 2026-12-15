@@ -857,7 +857,10 @@ export default class Jira extends View {
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!this.setup) this.toggleAuto(cx); })))
       .when(!form, (e) => e.child(h_flex().flex_none().px(8).pt(8).gap(6).items_center()
         .child(div().id("search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).h_full().text_size(13).text_color(t.foreground)))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).flex_1().h_full().text_size(13).text_color(t.foreground))
+          .when(Boolean(this.query), (s) => s.child(div().id("search-clear").size(18).flex_none().flex().items_center().justify_center().rounded(4)
+            .cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Clear search")
+            .on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(svg("mods/jira/close.svg").size(10)))))
         // Opens the filter popover; filled while a filter is on, with the number of filters.
         .child(h_flex().id("filter").flex_none().h(28).min_w(28).px(7).gap(4).items_center().justify_center().rounded(7).border_1().cursor_pointer()
           .border_color(this.filterOpen ? t.accent : t.border).text_color(filtered ? t.foreground : t.muted)

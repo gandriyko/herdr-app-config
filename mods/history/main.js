@@ -305,6 +305,9 @@ export default class History extends View {
     this.ai = null; this.aiSeq = 0; // { q, loading, answer, sessions, error, cost, turns } of the last question
     this.question = InputState.new({ placeholder: "Ask about past sessions, press Enter" });
     this.question.on("submit", (_e, cx) => this.ask(cx));
+    // The clear button shows only with text: redraw when the field turns empty or not, not on every key.
+    this.typed = false;
+    this.question.on("change", (_e, cx) => { const v = Boolean(this.question.value()); if (v !== this.typed) { this.typed = v; cx.notify(); } });
     this.where = undefined; // the folder the results were asked for; render re-asks when the space moves
     // Opened as a dialog with props().query (the jira mod passes a task key): start with that search.
     this.search = InputState.new({ value: String(props()?.query ?? ""), placeholder: "Search sessions" });
@@ -651,7 +654,13 @@ export default class History extends View {
       .when(!open, (e) => e.child(h_flex().flex_none().px(8).pt(8).gap(6).items_center()
         .child(div().id("search").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(7).border_1().border_color(t.border).cursor_text()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Input.new(aiMode ? this.question : this.search).h_full().text_size(13).text_color(t.foreground)))
+          .child(Input.new(aiMode ? this.question : this.search).flex_1().h_full().text_size(13).text_color(t.foreground))
+          .when(Boolean((aiMode ? this.question : this.search).value()), (s) => s.child(div().id("search-clear").size(18).flex_none().flex().items_center()
+            .justify_center().rounded(4).cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .tooltip(aiMode ? "Clear question" : "Clear search")
+            .on_click((_e, cx) => {
+              if (aiMode) { this.question.set_value(""); this.typed = false; cx.notify(); } else { this.search.set_value(""); this.find(cx); }
+            }).child(svg("mods/history/icons/close.svg").size(10)))))
         .child(iconSegment("scope", [
           ["both", "messages", "Search prompts and answers"],
           ["title", "title", "Search session titles only"],
