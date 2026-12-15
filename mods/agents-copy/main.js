@@ -116,6 +116,7 @@ export default class Agents extends View {
     // Quick search: the header's magnifier opens a box under it; text filters by program, space, tab, title, report.
     this.q = "";
     this.searchOpen = false;
+    this.wheelAt = 0; // last wheel event over the list (ms): hover is ignored while it scrolls
     this.expandSeq = 0;
     this.expanded = null; // the card opened with its eye button
     this.expandKey = null;
@@ -814,6 +815,8 @@ export default class Agents extends View {
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       const hover = (el) => el
         .on_hover((on, cx) => {
+          // Rows passing under a still pointer while the list scrolls: no redraw per row (it made scrolling jerky).
+          if (Date.now() - this.wheelAt < 300) return;
           const was = this.hovered;
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
@@ -1076,7 +1079,9 @@ export default class Agents extends View {
       .when(unfiltered === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always")
+        .on_scroll_wheel((_e, cx) => { this.wheelAt = Date.now(); if (this.hovered) { this.hovered = null; cx.notify(); } })
+        .children(rows))
       .when(collapsed, (el) =>
         el.child(
           h_flex()

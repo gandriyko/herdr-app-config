@@ -60,6 +60,7 @@ export default class Board extends View {
     this.q = "";
     this.cmd = false; // ⌘ held over the panel: the PR and Jira pills are links
     this.hovered = null; // address of the card under the pointer
+    this.wheelAt = 0; // last wheel event over a column (ms): hover is ignored while it scrolls
     this.sel = null; // address of the selected card
     this.cols = []; // addresses per column in visual order (parent, then its children), set by render, for the keys
     this.colIdx = []; // per column, the index of the top-level card holding each address (for scrolling)
@@ -1014,6 +1015,8 @@ export default class Board extends View {
         .id(`card-${a.address}`)
         // The pointer's card: it shows the waiting button (with the keyboard's card).
         .on_hover((over, cx) => {
+          // Cards passing under a still pointer while a column scrolls: no redraw per card (it made scrolling jerky).
+          if (Date.now() - this.wheelAt < 300) return;
           const was = this.hovered;
           if (over) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
@@ -1175,6 +1178,7 @@ export default class Board extends View {
             .gap(8)
             .overflow_y_scrollbar()
             .track_scroll(body)
+            .on_scroll_wheel((_e, cx) => { this.wheelAt = Date.now(); if (this.hovered) { this.hovered = null; cx.notify(); } })
             .when(!rows.length, (el) => el.child(div().p(16).text_size(12).text_color(t.dim).child("Nothing here")))
             .children(rows.map((e) => node(e.r, false)))
         );
