@@ -216,6 +216,7 @@ export default class Prs extends View {
     const prs = listed.map((pr) => ({ ...pr, mine: viewer ? pr.author?.login === viewer : null }));
     return { prs, entry: { name: r.name, prs: prs.map(({ statusCheckRollup, reviews, reviewRequests, body, labels, cpUrls, ...pr }) => ({ ...pr,
       hotfix: (labels ?? []).some((l) => /hotfix/i.test(l.name ?? "")),
+      labels: (labels ?? []).map(({ name, color }) => ({ name, color })),
       ciState: ci(statusCheckRollup), approvalState: approval({ reviews, reviewDecision: pr.reviewDecision }), body: (body ?? "").slice(0, 500),
       cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls),
       repo: { cwd: r.cwd, on: r.on } })), error: null } };
@@ -660,7 +661,12 @@ export default class Prs extends View {
           .tooltip(`Merges into ${pr.baseRefName}`).child(`→ ${pr.baseRefName}`)))
         .child(div().flex_none().child(`#${pr.number}`))
         .child(div().flex_1())
-        .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))));
+        .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))))
+      // Labels ("deploy to stand", "not for merge", …) as GitHub shows them: pills in the label's colour, toned to the theme.
+      .when(Boolean(pr.labels?.length), (e) => e.child(h_flex().pl(13).gap(4).flex_wrap().text_size(10)
+        .children(pr.labels.map((l) => { const c = l.color ? `#${l.color}` : t.muted;
+          return div().flex_none().max_w(160).truncate().px(6).rounded(8).border_1().border_color(mixHex(c, t.background, 0.5))
+            .bg(mixHex(c, t.background, 0.18)).text_color(mixHex(c, t.foreground, 0.55)).child(l.name); }))));
   }
 
   // My PRs on top, then everyone else's (those waiting for my review first), each under a small heading.

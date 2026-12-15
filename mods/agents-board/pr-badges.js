@@ -49,7 +49,7 @@ const CACHE = "60s";
 export const STALE = "24h";
 export const FORCE = "1s";
 const PRS_QUERY = `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
-number title url body isDraft mergeable headRefName baseRefName isCrossRepository reviewDecision author{login} labels(first:10){nodes{name}}
+number title url body isDraft mergeable headRefName baseRefName isCrossRepository reviewDecision author{login} labels(first:10){nodes{name color}}
 latestReviews(first:20){nodes{author{login} state body}}
 reviewRequests(first:10){nodes{requestedReviewer{... on Bot{login} ... on User{login}}}}
 commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}`;
