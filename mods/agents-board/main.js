@@ -80,9 +80,6 @@ export default class Board extends View {
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.go(this.byAddr?.get(this.sel), cx));
-    this.searchFocus = false;
-    this.input.on("focus", () => (this.searchFocus = true));
-    this.input.on("blur", () => (this.searchFocus = false));
     this.reply = null; // { address, mode, lines, question, detail, tabs, suggestion, options, select, typing, sending, error, input, want, busy, again, sig, loaded, stick } while a reply area is open
     this.replyFocus = false;
     this.overText = false; // pointer over the reply text: presses go to the text selection, not to the panel
@@ -1237,11 +1234,6 @@ export default class Board extends View {
         if (k === "escape") {
           if (this.menu) { this.menu = null; return cx.notify(); }
           return this.reply ? this.closeReply(cx) : this.close(cx);
-        }
-        if (k === "r" && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
-          const a = agentBy.get(this.sel);
-          if (a) this.openReply(a, cx);
-          return cx.stop_propagation();
         }
         const empty = !this.input.value();
         if (k === "up" || k === "down" || (empty && (k === "left" || k === "right"))) this.move(k, cx);
