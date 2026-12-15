@@ -819,6 +819,29 @@ export default class Board extends View {
       return duration(now - r.at);
     };
 
+    // The card's "…" menu, opened under its texts (the board is an overlay itself, so no popup over it): waiting on a
+    // person or on QA, shared with agents-copy (waiting.js; a checked row unmarks, the other reason switches;
+    // not while working: work ends the mark at once), then pin or unpin. A row acts and closes; a press outside closes.
+    const menuArea = (a) => {
+      const close = (cx) => { this.menu = null; cx.notify(); };
+      const row = (id, iconName, label, on, act) => h_flex().id(id).h(28).px(8).gap(9).rounded(6).items_center()
+        .text_size(12.5).text_color(t.foreground).cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); act(); close(cx); })
+        .child(svg(`${ICONS}${iconName}.svg`).size(14).flex_none().text_color(on ? SAND : t.muted))
+        .child(div().flex_1().truncate().child(label))
+        .when(on, (el) => el.child(svg(ICONS + "check.svg").size(13).flex_none().text_color(t.foreground)));
+      return v_flex().id(`menu-area-${a.address}`).gap(1).p(4).rounded(7).border_1().border_color(t.border).bg(t.popover)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_down_out((_e, cx) => close(cx))
+        .on_click((_e, cx) => cx.stop_propagation())
+        .when(a.status !== "working", (el) => el
+          .children(["person", "qa"].map((reason) => row(`menu-${reason}-${a.address}`, WAIT[reason].icon, WAIT[reason].label,
+            a.status === "waiting" && waitOf(a) === WAIT[reason], () => this.toggleWait(a, reason))))
+          .child(div().h(1).my(2).bg(t.border)))
+        .child(row(`menu-pin-${a.address}`, a.pinned ? "pin-off" : "pin", a.pinned ? "Unpin" : "Pin to the top", false,
+          () => run("terminal.pin", { terminal: a.address, pinned: !a.pinned })));
+    };
+
     const replyArea = (rp) => {
       const body = rp.options.length && !rp.input
         ? v_flex()
@@ -985,7 +1008,7 @@ export default class Board extends View {
       const blocked = a.status === "blocked";
       const on = this.sel === a.address;
       const current = a.focused || a.address === curAddr;
-      // Under the pointer: only this card shows the waiting button (`w` works on the selected card anyway).
+      // Under the pointer: only this card shows the "…" menu button.
       const lit = this.hovered === a.address;
       const pic = icon(a.program, 16, t.foreground);
       const g = glyph(t, a.status, ICONS, waitOf(a));
@@ -1054,14 +1077,13 @@ export default class Board extends View {
                         .text_color(r.report && !waiting ? (blocked ? t.blocked : t.muted) : t.dim)
                         .child(r.report || r.program || " "),
                     )
-                    // Waiting on another person (hourglass, w) or on QA (flask, q): on/off, only on the card under the
-                    // pointer (`lit`), not while working: work ends the mark at once. The other button switches the
-                    // reason. Elsewhere an empty slot of the same size keeps line 2's width, so the text doesn't reflow on hover.
-                    .when(a.status !== "working" && !lit, (el) => el.child(div().flex_none().w(56)))
-                    .when(a.status !== "working" && lit, (el) => el.children([["person", "w"], ["qa", "q"]].map(([reason, key]) => {
-                      const on = a.status === "waiting" && waitOf(a) === WAIT[reason];
-                      return div()
-                          .id(`wait-${reason}-${a.address}`)
+                    // One "…" button, as in agents-copy, opens the card menu (menuArea): waiting on a person or on QA,
+                    // pin. Only on the card under the pointer (`lit`) or with its menu open; elsewhere an empty slot of
+                    // the same size keeps line 2's width, so the text doesn't reflow on hover.
+                    .when(!lit && this.menu !== a.address, (el) => el.child(div().flex_none().w(28)))
+                    .when(lit || this.menu === a.address, (el) => el.child(
+                        div()
+                          .id(`menu-${a.address}`)
                           .flex_none()
                           .size(28)
                           .my(-6)
@@ -1070,15 +1092,18 @@ export default class Board extends View {
                           .items_center()
                           .justify_center()
                           .cursor_pointer()
-                          .text_color(on ? SAND : t.muted)
+                          .text_color(this.menu === a.address ? t.foreground : t.muted)
                           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                          .tooltip(`${on ? WAIT[reason].off : WAIT[reason].label} (${key})`)
-                          .on_click((_e, cx) => {
+                          .tooltip("Wait, QA, pin")
+                          // On the press, as the reply button: the open menu closes on a press outside it.
+                          .on_mouse_down("left", (_e, cx) => {
                             cx.stop_propagation();
-                            this.toggleWait(a, reason);
+                            this.menu = this.menu === a.address ? null : a.address;
+                            cx.notify();
                           })
-                          .child(svg(`${ICONS}${WAIT[reason].icon}.svg`).size(15));
-                    })))
+                          .on_click((_e, cx) => cx.stop_propagation())
+                          .child(svg(ICONS + "more.svg").size(15)),
+                    ))
                     .child(
                         div()
                           .id(`reply-${a.address}`)
@@ -1106,6 +1131,7 @@ export default class Board extends View {
                 )
                 // The git branch, main included: always its own dim line under the report.
                 .when(Boolean(r.branch), (el) => el.child(div().min_w(0).truncate().text_size(11).line_height("13px").text_color(t.dim).child(r.branch)))
+                .when(this.menu === a.address, (el) => el.child(menuArea(a)))
                 .when(this.reply?.address === a.address, (el) => el.child(replyArea(this.reply))),
             ),
         );
@@ -1208,16 +1234,13 @@ export default class Board extends View {
       .on_key_down((e, cx) => {
         const k = e.key;
         if (this.replyFocus) return; // typing in a reply box: its own handler owns the keys
-        if (k === "escape") return this.reply ? this.closeReply(cx) : this.close(cx);
+        if (k === "escape") {
+          if (this.menu) { this.menu = null; return cx.notify(); }
+          return this.reply ? this.closeReply(cx) : this.close(cx);
+        }
         if (k === "r" && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
           const a = agentBy.get(this.sel);
           if (a) this.openReply(a, cx);
-          return cx.stop_propagation();
-        }
-        // w: waiting on another person, q: waiting for QA.
-        if ((k === "w" || k === "q") && !this.searchFocus && !e.modifiers.platform && !e.modifiers.control) {
-          const a = agentBy.get(this.sel);
-          if (a && a.status !== "working") this.toggleWait(a, k === "q" ? "qa" : "person");
           return cx.stop_propagation();
         }
         const empty = !this.input.value();
