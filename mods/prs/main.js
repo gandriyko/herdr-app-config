@@ -291,7 +291,7 @@ export default class Prs extends View {
     cx.spawn(async (cx) => {
       try {
         const [x, th] = await Promise.all([
-          exec("gh", ["pr", "view", String(pr.number), "--json", "title,body,author,url,headRefName,baseRefName,createdAt,comments,reviews"], { cwd: r.cwd, on: r.on })
+          exec("gh", ["pr", "view", String(pr.number), "--json", "title,body,author,url,headRefName,baseRefName,createdAt,comments,reviews,statusCheckRollup,labels,mergeable,isDraft,reviewDecision,reviewRequests"], { cwd: r.cwd, on: r.on })
             .catch(() => { throw new Error("GitHub CLI (gh) is not installed"); }),
           owner ? exec("gh", ["api", "graphql", "-f", `query=${THREADS}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `n=${pr.number}`], { cwd: r.cwd, on: r.on, timeout: 60000 }).catch(() => null) : null]);
         if (x.code !== 0) throw new Error((x.stderr || x.stdout).trim().split("\n").pop() || "gh failed");
@@ -316,8 +316,16 @@ export default class Prs extends View {
         // My login barely changes: gh's disk cache answers it for a day.
         const me = await exec("gh", ["api", "user", "--cache", "24h", "--jq", ".login"], { cwd: r.cwd, on: r.on }).then((m) => m.code === 0 ? m.stdout.trim() : null).catch(() => null);
         const by = approvedBy(v.reviews);
+        // The list row's badges, worked out from this answer, so they are there whichever mod opened the popup.
+        const checks = v.statusCheckRollup ?? [], asked = v.reviewRequests ?? [], checkName = (c) => c.name ?? c.context ?? "";
+        const cpUrls = th?.code === 0 ? all.filter((n) => !n.isResolved && isCopilot(n.comments?.nodes?.[0]?.author)).map((n) => n.comments.nodes[0].url) : undefined;
+        const badges = { ci: ci(checks), checks: checks.length,
+          failed: [...new Set(checks.filter((c) => ci([c]) === "fail").map(checkName))], running: [...new Set(checks.filter((c) => ci([c]) === "wait").map(checkName))],
+          approval: approval({ reviews: v.reviews, reviewDecision: v.reviewDecision }), cp: copilotBadge({ reviews: v.reviews, reviewRequests: asked }, cpUrls),
+          conflict: v.mergeable === "CONFLICTING", draft: Boolean(v.isDraft), needMe: Boolean(me) && asked.some((x) => x.login === me),
+          labels: (v.labels ?? []).map(({ name, color }) => ({ name, color })) };
         this.detail = { me, mineApproved: Boolean(me && by.includes(me)), title: v.title, body: v.body ?? "", author: v.author?.login, from: v.headRefName, to: v.baseRefName, created: v.createdAt,
-          approvedBy: by, comments: items, threads: rest, copilot: cp };
+          approvedBy: by, comments: items, threads: rest, copilot: cp, badges };
         this.detailError = null;
         // The popup has no timer of its own, so pictures are fetched from here (see markdown.js prefetch).
         this.md.prefetch([v.body, ...items.map((c) => c.body), cp?.summary, cp?.what, ...threads.flatMap((th) => (th.comments?.nodes ?? []).map((c) => c.body))], cx);
@@ -495,6 +503,7 @@ export default class Prs extends View {
     const pr = this.detailPr, d = this.detail;
     // The repo (the popup also opens from other mods, e.g. jira, where the repo isn't on screen).
     const repo = repoOfUrl(pr.url);
+    const taskKey = /^[A-Za-z]+-\d+/.exec(d?.title ?? pr.title ?? "")?.[0];
     const btn = (id, label, act) => div().id(id).h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border).text_size(13).cursor_pointer()
       .text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(act).child(label);
     const meta = (label, value) => !value ? null : h_flex().gap(8).items_center().text_size(13)
@@ -504,8 +513,6 @@ export default class Prs extends View {
       .child(h_flex().h(44).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(repo), (e) => e.child(div().min_w(0).truncate().text_size(13).font_semibold().child(repo)))
         .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${pr.number}`))
-        .when(Boolean(d?.approvedBy?.length), (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.done).text_size(12).text_color(t.done).child(`✓ approved · ${d.approvedBy.length}`)))
-        .when(pr.isDraft, (e) => e.child(div().px(6).py(1).rounded(4).border_1().border_color(t.border).text_size(12).text_color(t.dim).child("draft")))
         .child(div().flex_1())
         // Mouse down, not click: pressing elsewhere clears the selection first. The dialog closes, the agent gets the text.
         .when(Boolean(picked), (e) => e.child(div().id("to-agent").h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border)
@@ -526,6 +533,7 @@ export default class Prs extends View {
           .text_size(13).font_medium().text_color(t.background).cursor_pointer().hover((s) => s.opacity(0.85))
           .on_click(() => exec("open", [pr.url])).child("Open"))
         .child(btn("copy", "Copy link", (_e, cx) => cx.write_to_clipboard(pr.url)))
+        .when(Boolean(taskKey), (e) => e.child(btn("copy-key", `Copy ${taskKey}`, (_e, cx) => cx.write_to_clipboard(taskKey))))
         .child(btn("worktree", "Start session…", () => this.work(pr)))
         .child(div().id("close").size(26).flex().items_center().justify_center().rounded(6).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props()?.overlay)).child("✕")))
@@ -535,6 +543,7 @@ export default class Prs extends View {
         .when(Boolean(d), (e) => e
           // Selectable, so part of the title can be copied; HTML-escaped so * _ ` stay literal.
           .child(div().text_size(17).font_semibold().child(TextView.html(`pr-title-${pr.number}`, d.title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")).selectable(true)))
+          .child(this.detailBadges(d.badges, pr, t))
           .child(v_flex().gap(5).children([meta("Author", d.author), meta("Branches", `${d.from} → ${d.to}`), meta("Opened", when(d.created)),
             meta("Approved by", d.approvedBy.length ? d.approvedBy.join(", ") : "nobody yet")].filter(Boolean)))
           .child(div().h(1).bg(t.border))
@@ -557,6 +566,40 @@ export default class Prs extends View {
               .children((th.comments?.nodes ?? []).map((c, j) => v_flex().gap(4)
                 .child(h_flex().gap(8).text_size(12).child(div().font_semibold().child(c.author?.login ?? "")).child(div().text_color(t.dim).child(when(c.createdAt))))
                 .when(Boolean(c.body), (e) => e.child(this.md.element(`pr-t-${i}-${j}`, c.body, t, cx))))))))));
+  }
+
+  // The list row's marks, spelled out under the popup's title: CI, Copilot, approval, conflicts, my review, draft, labels.
+  detailBadges(b, pr, t) {
+    const pill = (id, icon, text, color, tip, act) => h_flex().id(id).flex_none().h(24).px(8).gap(6).items_center().rounded(12).border_1().border_color(t.border)
+      .text_size(12).text_color(color ?? t.foreground).when(Boolean(tip), (s) => s.tooltip(tip))
+      .when(Boolean(act), (s) => s.cursor_pointer().hover((h) => h.bg(t.hover)).on_click(act)).child(icon).child(text);
+    const icon = (name, color) => svg(`mods/prs/${name}.svg`).size(13).text_color(color);
+    const dot = { ok: t.done, fail: t.ansi1, wait: t.working }[b.ci] ?? t.border;
+    const ciText = { ok: "Checks passed", fail: `${b.failed.length} check${b.failed.length === 1 ? "" : "s"} failed`, wait: `${b.running.length} check${b.running.length === 1 ? "" : "s"} running` }[b.ci] ?? "No checks";
+    const ciTip = [b.failed.length ? `Failed: ${b.failed.join(", ")}` : "", b.running.length ? `Running: ${b.running.join(", ")}` : "", b.checks ? "Click to open the checks on GitHub" : ""].filter(Boolean).join("\n");
+    const { level } = b.cp, fill = { high: t.ansi1, low: t.accent, ok: t.done }[level];
+    const cpIcon = div().flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(11).font_semibold()
+      .border_color(fill ?? (level === "asked" ? t.working : t.border)).bg(fill ?? t.background).text_color(fill ? t.background : level === "asked" ? t.working : t.dim)
+      .child(level === "asked" ? svg("mods/prs/spinner.svg").size(11).text_color(t.working).spin(900) : "C");
+    const ap = b.approval;
+    return h_flex().flex_wrap().gap(6).items_center()
+      .child(pill("b-ci", div().size(7).rounded(4).bg(dot), ciText, null, ciTip, b.checks ? () => exec("open", [`${pr.url}/checks`]) : null))
+      .child(pill("b-cp", cpIcon, copilotTip(b.cp), null, null, null))
+      .child(ap === "approved" ? pill("b-ap", icon("approved", t.done), "Approved", t.done)
+        : ap === "changes" ? pill("b-ap", icon("changes", t.ansi1), "Changes requested", t.ansi1) : pill("b-ap", icon("approved", t.border), "Not approved yet", t.muted))
+      .when(b.conflict, (e) => e.child(pill("b-conflict", icon("conflict", mixHex(t.ansi1, t.foreground, 0.6)), "Conflicts with the base branch", mixHex(t.ansi1, t.foreground, 0.6))))
+      .when(b.needMe, (e) => e.child(pill("b-me", icon("review", t.working), "Your review is requested", t.working)))
+      .when(b.draft, (e) => e.child(pill("b-draft", icon("draft", t.ansi5), "Draft", t.ansi5)))
+      .children(this.labelPills(b.labels, t, 12));
+  }
+
+  // Labels ("deploy to stand", "not for merge", …) as GitHub shows them: pills in the label's colour, toned to the theme.
+  labelPills(labels, t, size) {
+    return (labels ?? []).map((l) => {
+      const c = l.color ? `#${l.color}` : t.muted;
+      return div().flex_none().max_w(200).truncate().px(size > 10 ? 8 : 6).py(size > 10 ? 2 : 0).rounded(10).border_1().text_size(size)
+        .border_color(mixHex(c, t.background, 0.5)).bg(mixHex(c, t.background, 0.18)).text_color(mixHex(c, t.foreground, 0.55)).child(l.name);
+    });
   }
 
   // Copilot's overview, laid out like GitHub's: verdict, summary, open issues with a severity pill (click opens the thread),
@@ -662,11 +705,7 @@ export default class Prs extends View {
         .child(div().flex_none().child(`#${pr.number}`))
         .child(div().flex_1())
         .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))))
-      // Labels ("deploy to stand", "not for merge", …) as GitHub shows them: pills in the label's colour, toned to the theme.
-      .when(Boolean(pr.labels?.length), (e) => e.child(h_flex().pl(13).gap(4).flex_wrap().text_size(10)
-        .children(pr.labels.map((l) => { const c = l.color ? `#${l.color}` : t.muted;
-          return div().flex_none().max_w(160).truncate().px(6).rounded(8).border_1().border_color(mixHex(c, t.background, 0.5))
-            .bg(mixHex(c, t.background, 0.18)).text_color(mixHex(c, t.foreground, 0.55)).child(l.name); }))));
+      .when(Boolean(pr.labels?.length), (e) => e.child(h_flex().pl(13).gap(4).flex_wrap().children(this.labelPills(pr.labels, t, 10))));
   }
 
   // My PRs on top, then everyone else's (those waiting for my review first), each under a small heading.
