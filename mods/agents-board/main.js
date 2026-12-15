@@ -6,7 +6,7 @@ import { agents, terminals, panes, focused, spaces, run, theme, settings, shared
 import { AskingTracker } from "./asking.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, keepAndFocus, prColor, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, prColor, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 
@@ -577,6 +577,8 @@ export default class Board extends View {
     const rules = prRules(this.pr, list, placeOf, textOf, (a) => textKey(a));
     const prFor = rules.prFor;
     const jiraFor = (a) => (jiraSite ? rules.jiraFor(a) : null);
+    // The pills' keys, for their status from the jira mod (shareJiraKeys).
+    if (jiraSite) shareJiraKeys("agents-board", list.map(jiraFor));
 
     // One record per agent with everything the card shows.
     const info = (a) => {
@@ -795,9 +797,13 @@ export default class Board extends View {
       .tooltip(`${tip} (⌘-click)`)
       .on_click((e, cx) => { if (!e.modifiers.platform) return; cx.stop_propagation(); act(); });
     // The branch's Jira key; a ⌘-click opens the issue in the browser.
-    const jiraPill = (r) => pill(`jira-${r.a.address}`, t.accent, `Open ${r.jira} in Jira`,
-      () => exec("open", [`${jiraSite}/browse/${r.jira}`], { timeout: 10000 }).catch(() => {}))
-      .child(r.jira);
+    // With the issue's status from the jira mod (jiraStatus): "DA-1 · In Progress" in the status colour.
+    const jiraPill = (r) => {
+      const st = jiraStatus(t, r.jira);
+      return pill(`jira-${r.a.address}`, st?.color ?? t.accent, `Open ${r.jira} in Jira${st ? ` · ${st.name}` : ""}`,
+        () => exec("open", [`${jiraSite}/browse/${r.jira}`], { timeout: 10000 }).catch(() => {}))
+        .child(div().max_w(170).truncate().child(st ? `${r.jira} · ${st.name}` : r.jira));
+    };
     const prPill = (r) => {
       const pr = r.pr;
       const cwd = placeOf.get(r.a.address)?.cwd;

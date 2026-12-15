@@ -192,6 +192,7 @@ export default class Jira extends View {
     cx.spawn((cx) => this.loadCache(cx));
     this.refresh(cx);
     cx.timer.every(5 * 60 * 1000, (cx) => {
+      this.othersAsked = null; // the agents' other keys: their statuses again on the next 2 s tick, auto or not
       if (!this.auto) return;
       if (window()?.visible === false) this.missed = true; else this.refresh(cx);
     });
@@ -204,6 +205,8 @@ export default class Jira extends View {
       if (this.missed) { this.missed = false; this.refresh(cx); }
       const r = shared("prs.refreshed");
       if (r && r.ts !== this.prsTs) { this.prsTs = r.ts; if (r.ts > this.started) this.loadPrs(cx); }
+      // The agents mods show other Jira keys: their statuses are asked for when that set changes.
+      if (this.otherKeys().join(",") !== this.othersAsked) this.loadOthers(cx);
     });
   }
 
@@ -402,6 +405,8 @@ export default class Jira extends View {
         this.fresh = true;
         icons = { auth: creds.auth, base, site: s.site, issues: [...issues, ...backlog] };
         this.saveCache(s);
+        this.shareStatuses();
+        this.othersAsked = null; // a refresh asks the other keys' statuses again too
       } catch (e) {
         // A revoked or expired token: back to the form.
         if (e.status === 401) {
@@ -426,9 +431,50 @@ export default class Jira extends View {
       if (this.fresh || c.site !== this.settings().site) return;
       this.mine = c.mine ?? []; this.backlog = c.backlog ?? []; this.count = this.mine.length; this.view = null;
       this.statusOrder ??= new Map(c.statusOrder ?? []); this.cacheText = JSON.stringify(c);
+      this.shareStatuses();
       cx.notify();
       await this.loadIcons(cx, { issues: [...this.mine, ...this.backlog], savedOnly: true });
     } catch {}
+  }
+
+  // contract: `jira.statuses` = { [key]: { name, cat } } (cat: Jira's statusCategory key) of the loaded issues (mine and
+  // the backlogs, ≤ 200), for other mods' Jira pills (agents-copy, agents-board). Written only when it changed, so
+  // several copies of the panel don't rewrite it.
+  shareStatuses() {
+    const st = { ...this.others };
+    for (const i of [...this.mine, ...this.backlog]) if (i.fields?.status?.name) st[i.key] = { name: i.fields.status.name, cat: i.fields.status.statusCategory?.key ?? "" };
+    if (JSON.stringify(st) !== JSON.stringify(shared("jira.statuses") ?? {})) setShared("jira.statuses", st);
+  }
+
+  // The Jira keys the agents mods' pills show that this panel doesn't load (an issue QA took over, a done one), ≤ 50.
+  // contract: `agents-copy.jiraKeys` and `agents-board.jiraKeys` (sorted key lists, card.js shareJiraKeys); optional.
+  otherKeys() {
+    const loaded = new Set([...this.mine, ...this.backlog].map((i) => i.key));
+    const keys = [...(shared("agents-copy.jiraKeys") ?? []), ...(shared("agents-board.jiraKeys") ?? [])];
+    return [...new Set(keys)].filter((k) => /^[A-Z][A-Z0-9]*-\d+$/.test(k) && !loaded.has(k)).sort().slice(0, 50);
+  }
+
+  // Their statuses in one bulk fetch (a key that doesn't exist or isn't visible is skipped, not an error), into
+  // jira.statuses. One request at a time; a change meanwhile is asked by the next 2 s tick. A failure keeps the last answer.
+  // ponytail: each copy of the panel asks for itself; one shared request if several copies ever matter.
+  loadOthers(cx) {
+    // Not before the refresh found the base that takes the token (a scoped token works only through the gateway).
+    if (this.othersBusy || this.setup || !this.verified) return;
+    const keys = this.otherKeys(), asked = keys.join(",");
+    this.othersAsked = asked;
+    if (!keys.length) { this.others = {}; this.shareStatuses(); return; }
+    this.othersBusy = true;
+    cx.spawn(async () => {
+      try {
+        const creds = await credentials(), s = this.settings();
+        if (!creds || !s.site) return;
+        const r = await jira(s.base ?? s.site, creds.auth, "/rest/api/3/issue/bulkfetch", { issueIdsOrKeys: keys, fields: ["status"] });
+        const others = {};
+        for (const i of r.issues ?? []) if (i.fields?.status?.name) others[i.key] = { name: i.fields.status.name, cat: i.fields.status.statusCategory?.key ?? "" };
+        this.others = others;
+        this.shareStatuses();
+      } catch { this.othersAsked = asked; } finally { this.othersBusy = false; }
+    });
   }
 
   async saveCache(s) {

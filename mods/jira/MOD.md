@@ -5,8 +5,8 @@ source: https://github.com/gandriyko/herdr-app-config/tree/main/mods/jira
 install: copy the folder mods/jira into ~/.config/herdr-app/mods/jira
 place: none
 needs: [Jira Cloud REST API over network (api.atlassian.com or the site URL), macOS Keychain item herdr-jira, security, open, git, gh (optional, PR lines), our prs mod (optional, PR dialog), our session-start mod (optional, Start session dialog), an agent from knownAgents() for sessions (default claude)]
-shared_keys: [jira.settings, jira.refreshed ({ts}: a Refresh replaced gh's cached PR list), jira.description ({key, text}: the issue description for the session-start dialog)]
-reads_keys: [prs.refreshed (optional: the prs mod's Refresh; a plain PR load then shows gh's fresh cache, checked every 2 s)]
+shared_keys: [jira.settings, jira.refreshed ({ts}: a Refresh replaced gh's cached PR list), jira.description ({key, text}: the issue description for the session-start dialog), jira.statuses ({[key]: {name, cat}} of the loaded issues, for the agents mods' Jira pills; written only when it changed)]
+reads_keys: [prs.refreshed (optional: the prs mod's Refresh; a plain PR load then shows gh's fresh cache, checked every 2 s), agents-copy.jiraKeys and agents-board.jiraKeys (optional: keys the agents' Jira pills show; the ones not loaded here get their status by one `POST /rest/api/3/issue/bulkfetch` (≤ 50 keys, field status) when the set changes, after a refresh and every 5 min, into jira.statuses)]
 commands: [space.select (the space of an agent on the issue), pane.focus (the agent already on the issue), mod.open session-start (Start session dialog, optional), mod.open prs (PR dialog, optional)]
 ---
 

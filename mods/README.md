@@ -47,4 +47,6 @@ Keys are not prefixed with a mod name on purpose and must not be renamed. Each i
 | `changes-copy.reveal` | changes-copy (Go to File) | files-copy (tree, clears it on acceptance) | no file to reveal |
 | `changes-copy.nav` | changes-copy | wb-diff | no back / forward from the panel |
 | `jira.description` | jira (as it opens the Start session dialog) | session-start (via `descriptionKey`) | the agent starts without a description after 15 s |
+| `jira.statuses` | jira (after each load, from its cache at start, and for the agents' keys) | agents-copy, agents-board (card.js `jiraStatus`) | the Jira pill shows the key alone |
+| `agents-copy.jiraKeys`, `agents-board.jiraKeys` | agents-copy, agents-board (card.js `shareJiraKeys`) | jira (bulk fetch of their statuses) | only the issues jira loads get a status |
 | `files-copy.open` | files-copy (panel), wb-diff (Open in Files) | files-copy (file tab) | the tab keeps the file it was opened with |

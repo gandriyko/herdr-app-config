@@ -2,7 +2,26 @@
 // Pieces of an agent card: time in state, program icon, status glyph, PR colours and filters, a sub-agent's
 // status, and opening a sub-agent that has no pane.
 import { div, svg, image } from "gpui-kit";
-import { run, panes } from "herdr";
+import { run, panes, shared, setShared } from "herdr";
+
+// Tells the jira mod which keys the Jira pills show, so it can ask for the status of the ones it doesn't load (an
+// issue QA took over, a done one). contract: `<mod>.jiraKeys` = sorted keys (≤ 50), read by the jira mod; written
+// only when the set changed. keys: the pills' keys (nulls are dropped).
+export function shareJiraKeys(mod, keys) {
+  const list = [...new Set(keys.filter(Boolean))].sort().slice(0, 50);
+  if (list.join(",") !== (shared(`${mod}.jiraKeys`) ?? []).join(",")) setShared(`${mod}.jiraKeys`, list);
+}
+
+// A Jira key's status for its pill: { name, color } or null when the jira mod hasn't loaded that issue.
+// contract: `jira.statuses` is written by the jira mod ({ [key]: { name, cat } }, cat: Jira's statusCategory key:
+// new, indeterminate, done), for the issues it loads (mine, project backlogs) and the keys of shareJiraKeys; optional.
+// Colours: to do grey, in progress accent, QA / review / test yellow, done green.
+export function jiraStatus(t, key) {
+  const s = shared("jira.statuses")?.[key];
+  if (!s?.name) return null;
+  const color = s.cat === "done" ? t.done : s.cat === "indeterminate" ? (/qa|review|test/i.test(s.name) ? t.working : t.accent) : t.muted;
+  return { name: s.name, color };
+}
 
 // A terminal's status word as a card status: error is blocked, done is idle (a sub-agent reports to its
 // parent, so the parent's done is the news). Other words stay as they are.

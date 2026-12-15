@@ -5,7 +5,7 @@ import { v_flex, h_flex, Input, HoverCard, InputState } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, keepAndFocus, prColor, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, prColor, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { CHECKS_WORD, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
@@ -611,6 +611,8 @@ export default class Agents extends View {
     if (stopped && !collapsed) { this.kick(cx); cx.timer.after(RECHECK + 1000, (cx) => this.kick(cx)); }
     // The PR chip and the Jira chip's key (only with a site) by the rule shared with agents-board (prRules).
     const { prFor, jiraFor } = prRules(this.pr, list, placeOf, textOf, (a) => textKey(a));
+    // The chips' keys, for their status from the jira mod (shareJiraKeys).
+    if (jiraSite) shareJiraKeys("agents-copy", list.map((a) => jiraFor(a)));
 
     // The filter, before grouping. A space that's gone counts as none.
     const fl = filterOf();
@@ -755,9 +757,13 @@ export default class Agents extends View {
         .when(pr.c === "pending", (el) => el.child(svg("mods/agents-copy/spinner.svg").size(10).flex_none().spin(900)));
     };
     // The branch's Jira key; a click opens the issue in the browser.
-    const jiraChip = (a, key) => chip(`jira-${a.address}`, t.accent, `Open ${key} in Jira`,
-      () => exec("open", [`${jiraSite}/browse/${key}`], { timeout: 10000 }).catch(() => {}))
-      .child(key);
+    // With the issue's status from the jira mod (jiraStatus): "DA-1 · In Progress" in the status colour.
+    const jiraChip = (a, key) => {
+      const st = jiraStatus(t, key);
+      return chip(`jira-${a.address}`, st?.color ?? t.accent, `Open ${key} in Jira${st ? ` · ${st.name}` : ""}`,
+        () => exec("open", [`${jiraSite}/browse/${key}`], { timeout: 10000 }).catch(() => {}))
+        .child(div().max_w(150).truncate().child(st ? `${key} · ${st.name}` : key));
+    };
 
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
