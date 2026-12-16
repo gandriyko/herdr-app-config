@@ -1,7 +1,7 @@
 // Cmd-click (Ctrl-click) on a file path in a terminal: a text file opens in the space's file tab, at `path:line:col`
 // when given (a `:12-20` range is selected); a binary one with an extension (pictures, PDF, Office, archives, media)
-// in its macOS app.
-import { spaces, exec } from "herdr";
+// in its macOS app. A ⌘-double-click reveals the file or folder in Finder.
+import { spaces, exec, window } from "herdr";
 import { openFile } from "./open.js";
 
 // `:12`, `:12:5`, `:12-20`, `#L12`, `#L12C5-L20` at the end of a path or of the clicked text.
@@ -11,8 +11,16 @@ const IN_PATH = new RegExp(`${SUFFIX}$`), IN_RAW = new RegExp(`${SUFFIX}\\D*$`);
 // "<type>; charset=<enc>": charset=binary for non-text content; an empty file (inode/x-empty) stays text; a missing one has no charset.
 const mimeOf = async path => (await exec("file", ["-b", "--mime", path]).catch(() => null))?.stdout?.trim() ?? "";
 
+// ⌘-double-click reveals the file in Finder. Herdr gives the handler no modifiers and drops the link under Shift or
+// Option, but it calls the handler for each click: a second click on the same link within DOUBLE ms is the double.
+const DOUBLE = 400, LAST = "files-copy.linkClick"; // localStorage: { ts, raw } of the last click
+const lastClick = () => { try { return JSON.parse(localStorage.getItem(LAST) ?? "{}"); } catch { return {}; } };
+
 export async function handleLink({ link, source }) {
   if (link.kind !== "file") return "pass";
+  const ts = Date.now(), prev = lastClick();
+  const double = prev.raw === link.raw && ts - prev.ts < DOUBLE;
+  localStorage.setItem(LAST, JSON.stringify(double ? {} : { ts, raw: link.raw }));
   // link.path is null for a path Herdr can't find (or another machine's file): read it from the text then.
   let path = link.path?.replace(IN_PATH, "") ?? link.raw.replace(new RegExp(`(?:${SUFFIX})?[^\\w/]*$`), "");
   if (!path) return "pass";
@@ -27,11 +35,20 @@ export async function handleLink({ link, source }) {
     const hit = r?.stdout?.split("\n")[0]?.trim();
     if (hit) { path = `${source.cwd}/${hit}`; mime = await mimeOf(path); }
   }
+  // The double's second click: the first one already opened a text file's tab, a binary one waits below.
+  if (double && mime.includes("charset=") && !source.machine && window()?.platform === "macos") {
+    await exec("open", ["-R", path]);
+    return "handled";
+  }
   // Folders and missing files go to Herdr's usual opener.
   if (!mime.includes("charset=") || mime.startsWith("inode/directory")) return "pass";
   if (mime.endsWith("charset=binary") && !mime.startsWith("inode/x-empty")) {
     // macOS picks the app by the extension; a binary without one (an executable, a PDF named "invoice") is left to Herdr.
     if (!/\/[^/]*\.[A-Za-z0-9]+$/.test(path)) return "pass";
+    // Wait out a second click, so a video doesn't start playing when Finder is wanted. ponytail: +DOUBLE ms per ⌘-click on a binary.
+    const left = DOUBLE - (Date.now() - ts);
+    if (left > 0) await exec("sleep", [String(left / 1000)]);
+    if (lastClick().ts !== ts) return "handled";
     await exec("open", [path]);
     return "handled";
   }
