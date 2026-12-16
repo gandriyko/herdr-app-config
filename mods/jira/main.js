@@ -191,7 +191,7 @@ export default class Jira extends View {
     // The last list from disk first (shown while the fresh load runs), then the fresh load.
     cx.spawn((cx) => this.loadCache(cx));
     this.refresh(cx);
-    cx.timer.every(5 * 60 * 1000, (cx) => {
+    cx.timer.every(15 * 60 * 1000, (cx) => {
       this.othersAsked = null; // the agents' other keys: their statuses again on the next 2 s tick, auto or not
       if (!this.auto) return;
       if (window()?.visible === false) this.missed = true; else this.refresh(cx);
@@ -897,7 +897,7 @@ export default class Jira extends View {
         .child(div().flex_1())
         .when(!this.setup, (e) => e.child(iconButton("settings", "mods/jira/settings.svg", "Settings", (_e, cx) => this.openSettings(cx))))
         // Right-click switches auto-sync; the icon is in the accent colour while it is on.
-        .child(iconButton("refresh", "mods/jira/refresh.svg", this.setup ? "Refresh" : `Refresh\nRight-click: auto-sync every 5 minutes (${this.auto ? "on" : "off"})`,
+        .child(iconButton("refresh", "mods/jira/refresh.svg", this.setup ? "Refresh" : `Refresh\nRight-click: auto-sync every 15 minutes (${this.auto ? "on" : "off"})`,
           (_e, cx) => this.refresh(cx, true), this.loading)
           .when(!this.setup && this.auto, (s) => s.text_color(t.accent))
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!this.setup) this.toggleAuto(cx); })))

@@ -13,7 +13,7 @@ import { Markdown, pasteToAgent } from "./markdown.js";
 // A mod pane (a wb-diff tab) has no cwd: keep the last terminal folder of that space (`places`, per
 // instance) instead of the space folder, which may not be a repo.
 const PLACES_MAX = 50;
-const POLL_EVERY = 2 * 60 * 1000;
+const POLL_EVERY = 10 * 60 * 1000;
 function location(places) {
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
@@ -134,7 +134,7 @@ export default class Prs extends View {
     this.remotes = new Map(); // folder -> its repo, from the local git remote (no API call)
     this.focusRepo = null;
     this.seen = null; // PR url -> copilot state at the last poll; null until the first one (no toast for what already was)
-    // Auto-sync (the 2-minute poll while the panel is shown) can be switched off; remembered. Refresh still works by hand.
+    // Auto-sync (the 10-minute poll while the panel is shown) can be switched off; remembered. Refresh still works by hand.
     this.auto = (() => { try { return localStorage.getItem("prs.auto") === "1"; } catch { return false; } })();
     this.all = (() => { try { return localStorage.getItem("prs.all") === "1"; } catch { return false; } })();
     this.poll(cx);
@@ -156,7 +156,7 @@ export default class Prs extends View {
       if (shown && !this.wasShown && this.auto && (Date.now() - (this.polledAt ?? 0) >= POLL_EVERY || !this.byRepo.has(this.focusRepo))) this.poll(cx);
       this.wasShown = shown;
     });
-    // ponytail: 2 min, since it costs 3 gh calls per repo of every space; 1 min if Copilot news feels late.
+    // ponytail: 10 min, since it costs 3 gh calls per repo of every space; shorter if Copilot news feels late.
     cx.timer.every(POLL_EVERY, (cx) => { if (this.auto && this.shown()) this.poll(cx); });
   }
 
@@ -233,7 +233,7 @@ export default class Prs extends View {
     } catch {}
   }
 
-  // Every 2 minutes (and on demand): the open PRs of every repo among all spaces' folders and the focused one,
+  // Every 10 minutes (and on demand): the open PRs of every repo among all spaces' folders and the focused one,
   // one gh call per repo. A toast when Copilot's review shows up on a PR that was already there.
   // The timers call it only while the panel is shown; refresh, prs.changed and the Mine/All switch call it any time.
   // `force` (Refresh, prs.changed): past gh's cache (FORCE): GitHub is asked, and the cached answer every mod reads is
@@ -730,7 +730,7 @@ export default class Prs extends View {
     const refresh = div().id("refresh").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
       // Right-click switches auto-sync; the icon is in the accent colour while it is on.
       .text_color(this.auto ? t.accent : t.muted).hover((s) => s.bg(t.hover))
-      .tooltip(`Refresh\nRight-click: auto-sync every 2 minutes while shown (${this.auto ? "on" : "off"})`)
+      .tooltip(`Refresh\nRight-click: auto-sync every 10 minutes while shown (${this.auto ? "on" : "off"})`)
       .on_click((_e, cx) => this.poll(cx, true))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.toggleAuto(cx); })
       .child(svg("mods/prs/refresh.svg").size(14).when(this.loading, (s) => s.spin(900)));

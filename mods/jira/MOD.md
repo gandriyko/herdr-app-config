@@ -6,7 +6,7 @@ install: copy the folder mods/jira into ~/.config/herdr-app/mods/jira
 place: none
 needs: [Jira Cloud REST API over network (api.atlassian.com or the site URL), macOS Keychain item herdr-jira, security, open, git, gh (optional, PR lines), our prs mod (optional, PR dialog), our session-start mod (optional, Start session dialog), an agent from knownAgents() for sessions (default claude)]
 shared_keys: [jira.settings, jira.refreshed ({ts}: a Refresh replaced gh's cached PR list), jira.description ({key, text}: the issue description for the session-start dialog), jira.statuses ({[key]: {name, cat}} of the loaded issues, for the agents mods' Jira pills; written only when it changed)]
-reads_keys: [prs.refreshed (optional: the prs mod's Refresh; a plain PR load then shows gh's fresh cache, checked every 2 s), agents-copy.jiraKeys and agents-board.jiraKeys (optional: keys the agents' Jira pills show; the ones not loaded here get their status by one `POST /rest/api/3/issue/bulkfetch` (≤ 50 keys, field status) when the set changes, after a refresh and every 5 min, into jira.statuses)]
+reads_keys: [prs.refreshed (optional: the prs mod's Refresh; a plain PR load then shows gh's fresh cache, checked every 2 s), agents-copy.jiraKeys and agents-board.jiraKeys (optional: keys the agents' Jira pills show; the ones not loaded here get their status by one `POST /rest/api/3/issue/bulkfetch` (≤ 50 keys, field status) when the set changes, after a refresh and every 15 min, into jira.statuses)]
 commands: [space.select (the space of an agent on the issue), pane.focus (the agent already on the issue), mod.open session-start (Start session dialog, optional), mod.open prs (PR dialog, optional)]
 ---
 
@@ -44,7 +44,7 @@ The agent is picked in the settings form from Herdr's `knownAgents()` (installed
 ## Notes
 - PRs are kept in memory only: the repos some space points at (repos no space points at leave on the next load; folder → repo for the last 50 folders); each PR keeps only its line's fields. CI, approval and the Copilot badge come from `pr-badges.js`, the same helper prs uses, so both mods show a PR alike. Per load: one `gh api graphql` per repo (two, the first from gh's cache, for a repo with no lines yet).
 - `data/jira/issues.json`: the last loaded issues (only the fields rows, groups and sorting read, ~40 KB), with the site and the board status order. A new copy of the panel (another tab, a reload) shows it at once while the fresh load runs, so there is no "Loading…" in between; written after each load only when it changed; ignored for another site.
-- Loads once on open; refreshes every 5 min only when auto-sync is on: a right-click on the Refresh button switches it, and its icon is in the accent colour while on (off by default, saved in `localStorage` `jira.auto`).
+- Loads once on open; refreshes every 15 min only when auto-sync is on: a right-click on the Refresh button switches it, and its icon is in the accent colour while on (off by default, saved in `localStorage` `jira.auto`).
 - Uses an API token, not OAuth; the token is briefly in `security` argv when saved (noted in code).
 - macOS only (Keychain); standalone.
 - While the window is not visible, auto-sync and the 2 s check wait; a missed sync runs when it is back.
