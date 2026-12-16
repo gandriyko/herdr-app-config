@@ -492,7 +492,7 @@ export default class Agents extends View {
   }
 
   // A sub-agent as a small card: the same layout as its parent's, indented by depth.
-  subRow(t, s, shown, now) {
+  subRow(t, s, shown, now, chips = null) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const when = this.since(k);
@@ -512,6 +512,7 @@ export default class Agents extends View {
       reportOn: Boolean(report),
       eye: !k.address.includes("/") && this.eyeBtn(t, k.address),
       box: this.msgBox(t, k.address),
+      bottom: chips,
     })
       .ml(s.depth * 12)
       .when(this.expanded === k.address, (el) => el.on_mouse_down_out((_e, cx) => this.collapse(cx)))
@@ -575,6 +576,9 @@ export default class Agents extends View {
     const trees = new Map();
     const treeOf = (addr) => trees.get(addr) ?? trees.set(addr, this.tree(kidsBy, addr)).get(addr);
     const nested = new Set(collapsed ? [] : list.flatMap((a) => treeOf(a.address).map((s) => s.t.address)));
+    // Every listed agent, nested kept sub-agents included: their small cards show PR and Jira chips too.
+    const everyAgent = list;
+    const agentBy = new Map(list.map((a) => [a.address, a]));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
 
     // Where each agent is (its pane's folder and branch, else its space's) for PR chips and the filter.
@@ -593,7 +597,7 @@ export default class Agents extends View {
     const textKey = (a, branch) =>
       namedKey(`${textOf(a)}\n${(spaceBy.get(a.space)?.name ?? "").toUpperCase()}`, projects, branch);
     const placeOf = new Map();
-    for (const a of list) {
+    for (const a of everyAgent) {
       if (a.address.includes("/")) continue; // another machine: no local gh
       const p = paneBy.get(a.pane);
       const sp = spaceBy.get(a.space);
@@ -609,15 +613,15 @@ export default class Agents extends View {
     }
     // An agent with no PR chip that stops working may have just opened a PR: ask its repo now and once more
     // RECHECK later (askAgain in ./prs.js).
-    const working = new Set(list.filter((a) => a.status === "working").map((a) => a.address));
+    const working = new Set(everyAgent.filter((a) => a.status === "working").map((a) => a.address));
     let stopped = false;
     for (const ad of this.wasWorking) if (!working.has(ad) && askAgain(this.pr, placeOf.get(ad))) stopped = true;
     this.wasWorking = working;
     if (stopped && !collapsed) { this.kick(cx); cx.timer.after(RECHECK + 1000, (cx) => this.kick(cx)); }
     // The PR chip and the Jira chip's key (only with a site) by the rule shared with agents-board (prRules).
-    const { prFor, jiraFor } = prRules(this.pr, list, placeOf, textOf, (a) => textKey(a));
+    const { prFor, jiraFor } = prRules(this.pr, everyAgent, placeOf, textOf, (a) => textKey(a));
     // The chips' keys, for their status from the jira mod (shareJiraKeys).
-    if (jiraSite) shareJiraKeys("agents-copy", list.map((a) => jiraFor(a)));
+    if (jiraSite) shareJiraKeys("agents-copy", everyAgent.map((a) => jiraFor(a)));
 
     // The filter, before grouping. A space that's gone counts as none.
     const fl = filterOf();
@@ -675,13 +679,24 @@ export default class Agents extends View {
       setAgentOrder(order);
     }
 
+    // A kept sub-agent's PR and Jira chips (one with a pane is in agents()), or null when it has none.
+    const subChips = (addr) => {
+      const a = agentBy.get(addr);
+      const pr = a && prFor(a);
+      const jiraKey = a && jiraSite ? jiraFor(a) : null;
+      if (!pr && !jiraKey) return null;
+      return h_flex().h(16).gap(5).items_center()
+        .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
+        .when(Boolean(pr), (el) => el.child(prChip(a, pr)));
+    };
+
     const withKids = (a, i) => {
       const subs = collapsed ? [] : treeOf(a.address);
       if (!subs.length || this.folded.has(a.address)) return [row(a, i, subs)];
       // Sub-agents right under the parent's card, the same 5 px apart as the cards, indented so they
       // read as the card's; each one a small card, deeper ones indented more.
       return [row(a, i, subs), v_flex().ml(12).mb(5).gap(5).flex_none()
-        .children(subs.map((x) => this.subRow(t, x, shown, now)))];
+        .children(subs.map((x) => this.subRow(t, x, shown, now, subChips(x.t.address))))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
