@@ -29,6 +29,7 @@ A frameless full-window overlay: a dim backdrop (a click on it closes the board)
 - main.js: the view.
 - prs.js: PR lookups per repo (through openPrs), the one-pass-at-a-time refresh (`kickPrs`), the rule for which PR and Jira key a card shows (`prRules`) and Jira key helpers (state is kept by the view instance). Copy of `lib/prs.js`; edit it there and run `scripts/sync-lib`.
 - pr-badges.js: the cached open-PRs GraphQL call (`openPrs`), shared with agents-copy, prs and jira. Copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`.
+- pill.js: the one small-pill look shared by every panel, used by the PR and Jira chips. Copy of `lib/pill.js`; edit it there and run `scripts/sync-lib`.
 - headline.js: the rule for a card's headline and report and the report's plain text (`reportText`), shared with agents-copy. Copy of `lib/headline.js`; edit it there and run `scripts/sync-lib`.
 - card.js: card pieces shared with agents-copy (time in state, program icon, status glyph, PR colours, PR filter choices, a paneless sub-agent's status, `keepAndFocus` for opening one). Copy of `lib/card.js`; edit it there and run `scripts/sync-lib`.
 - asking.js: the asking detector and its read queue. Copy of `lib/asking.js`; edit it there and run `scripts/sync-lib`.

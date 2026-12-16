@@ -3,7 +3,8 @@ import * as fs from "fs/promises";
 import { v_flex, h_flex, Scrollbar, Input, InputState } from "gpui-base";
 import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, openOverlay, appHome, notify, window } from "herdr";
 import { Buffer } from "buffer";
-import { ci, approval, openPrs, STALE, FORCE, copilotBadge, copilotTip, repoOfUrl } from "./pr-badges.js";
+import { ci, approval, openPrs, STALE, FORCE, copilotBadge, statusPills, repoOfUrl } from "./pr-badges.js";
+import { pill } from "./pill.js";
 
 // My open Jira issues grouped by sprint, status or not at all and sorted in Jira's board (rank) order or by updated/created date, plus the backlog
 // of one or more projects (optional, its own request). Click opens the issue in Jira;
@@ -36,6 +37,11 @@ const sortOf = (s) => (s.sort === "updated" || s.sort === "created" ? s.sort : "
 // The created date as "today" / "5d ago".
 const daysAgo = (text) => { const d = Math.floor((Date.now() - timeOf(text)) / 86400000); return d < 1 ? "today" : `${d}d ago`; };
 
+// Blend two #rrggbb colours (w = share of a); anything else comes back as a. For the conflicts pill's softened red.
+function mixHex(a, b, w) {
+  const p = (c) => /^#[0-9a-f]{6}/i.test(c) ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null, x = p(a), y = p(b);
+  return x && y ? "#" + x.map((v, i) => Math.round(v * w + y[i] * (1 - w)).toString(16).padStart(2, "0")).join("") : a;
+}
 const basic = (email, token) => "Basic " + Buffer.from(`${email}:${token}`).toString("base64");
 
 // The saved email and auth header, or null.
@@ -274,7 +280,7 @@ export default class Jira extends View {
       for (const pr of prs) {
         const row = { number: pr.number, title: pr.title, url: pr.url, headRefName: pr.headRefName, baseRefName: pr.baseRefName,
           isDraft: pr.isDraft, mergeable: pr.mergeable, ci: ci(pr.statusCheckRollup), approval: approval(pr), author: pr.author?.login ?? "",
-          copilot: copilotBadge(pr, pr.cpUrls), repo: { cwd: folder, on } };
+          needMe: pr.needMe, humanOpen: pr.humanOpen, copilot: copilotBadge(pr, pr.cpUrls), repo: { cwd: folder, on } };
         for (const k of prKeys(pr)) byKey.set(k, [...(byKey.get(k) ?? []), row]);
       }
       this.prsByRepo.set(key, byKey);
@@ -750,9 +756,9 @@ export default class Jira extends View {
     const color = cat === "indeterminate" ? t.working : cat === "done" ? t.done : t.muted;
     const hotfix = (f.labels ?? []).some((l) => l.toLowerCase() === "hotfix");
     const prs = this.prIndex.get(issue.key) ?? [], open = prs.length > 0 && this.prOpen.has(issue.key);
-    // The PR icon's color: red when a PR has failed CI, conflicts or requested changes; yellow while CI runs; green when
+    // The PR icon's color: red when a PR has failed CI, conflicts, requested changes or a person's open review thread; yellow while CI runs; green when
     // every PR is approved with CI passed; else dim.
-    const prColor = prs.some((p) => p.ci === "fail" || p.mergeable === "CONFLICTING" || p.approval === "changes") ? t.ansi1
+    const prColor = prs.some((p) => p.ci === "fail" || p.mergeable === "CONFLICTING" || p.approval === "changes" || p.humanOpen > 0) ? t.ansi1
       : prs.some((p) => p.ci === "wait") ? t.working
       : prs.every((p) => p.approval === "approved" && p.ci !== "fail") ? t.done : t.dim;
     // Two parts side by side in one group: the issue (hover, click, menu, tooltip) and its PR lines below it (shown by
@@ -794,38 +800,32 @@ export default class Jira extends View {
             .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Go to the agent on ${issue.key} in any space; else start or resume a session (asks where)`)
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.openStart(issue.key, null, cx); })
             .child(svg("mods/jira/session.svg").size(12))))
-        .child(div().pl(21).truncate().child(f.summary ?? "")))
+        .child(div().pl(21).truncate().child(f.summary ?? ""))
+        // The issue's Jira labels (no colours in Jira): the shared pill (pill.js) in grey, under the summary.
+        .when(Boolean(f.labels?.length), (e) => e.child(h_flex().pl(21).pt(1).gap(3).flex_wrap().children(f.labels.map((l) =>
+          pill(t.muted).flex_none().max_w(160).child(div().min_w(0).truncate().child(l)))))))
       .children(open ? prs.map((pr) => this.prLine(pr, t, issue.key, `${section}-${issue.key}`, new Set(prs.map((p) => repoOfUrl(p.url))).size > 1)) : []);
   }
 
-  // A PR of any space's repo under its issue: CI dot, approval, conflict, draft, number and head branch. Click opens it.
+  // A PR of any space's repo under its issue: CI, Review and Copilot pills (as prs), conflict, draft, number and head
+  // branch. Click opens it.
   // `repos`: the issue's PRs are in more than one repo, so the line names its repo before the number.
   prLine(pr, t, issueKey, row, repos) {
-    const dot = { ok: t.done, fail: t.ansi1, wait: t.working }[pr.ci] ?? t.border;
-    const [apIcon, apColor] = pr.approval === "approved" ? ["approved", t.done] : pr.approval === "changes" ? ["changes", t.ansi1] : ["approved", t.border];
     const repo = repoOfUrl(pr.url);
     // Two repos can both have a PR #n: the element ids carry the repo too.
     const id = `${row}-${repo ?? ""}`;
     const here = this.paneFor(pr, issueKey);
+    const pills = statusPills(t, { ci: pr.ci, approval: pr.approval, needMe: pr.needMe, cp: pr.copilot, open: pr.humanOpen });
     const tip = [repo ? `${repo} #${pr.number}` : `#${pr.number}`, pr.title, `${pr.headRefName} → ${pr.baseRefName}`, pr.author ? `By ${pr.author}` : null,
-      { ok: "CI: passed", fail: "CI: a check failed", wait: "CI: running" }[pr.ci] ?? "CI: no checks",
-      pr.approval === "approved" ? "Approved" : pr.approval === "changes" ? "Changes requested" : "Not approved yet",
-      pr.mergeable === "CONFLICTING" ? "Merge conflicts" : null, pr.isDraft ? "Draft" : null].filter(Boolean).join("\n");
+      ...pills.map((p) => p.tip), pr.mergeable === "CONFLICTING" ? "Merge conflicts" : null, pr.isDraft ? "Draft" : null].filter(Boolean).join("\n");
     const icon = (name, color) => svg(`mods/jira/${name}.svg`).size(14).flex_none().text_color(color);
-    // Copilot badge "C", as prs: filled red = open High/Medium threads; filled blue = only Low ones open; filled green =
-    // reviewed, none open; yellow spinner = reviewing (requested); faint = not run yet.
-    const { level } = pr.copilot ?? { level: "", open: 0 }, cpTip = copilotTip(pr.copilot ?? { level: "", open: 0 });
-    const fill = { high: t.ansi1, low: t.accent, ok: t.done }[level];
     return h_flex().id(`pr-${id}-${pr.number}`).mx(6).mt(1).px(2).py(1).gap(6).items_center().rounded(4).text_size(13).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.openPr(pr); })
-      .child(div().size(9).flex_none().flex().items_center().justify_center().child(div().size(7).rounded(4).bg(dot)))
-      .child(div().id(`cp-${id}-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(11).font_semibold()
-        .border_color(fill ?? (level === "asked" ? t.working : t.border)).bg(fill ?? t.background)
-        .text_color(fill ? t.background : level === "asked" ? t.working : t.dim)
-        .tooltip(cpTip).child(level === "asked" ? svg("mods/jira/spinner.svg").size(11).text_color(t.working).spin(900) : "C"))
-      .child(icon(apIcon, apColor))
-      .when(pr.mergeable === "CONFLICTING", (e) => e.child(icon("conflict", t.ansi1)))
+      .child(h_flex().flex_none().gap(3).children(pills.map((p) => pill(p.color).id(`${p.id}-${id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key))))
+      // Conflicts: the same pill as prs shows, in the softened red.
+      .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(mixHex(t.ansi1, t.foreground, 0.6)).flex_none()
+        .child(svg("mods/jira/conflict.svg").size(10)).child("conflicts")))
       .when(Boolean(pr.isDraft), (e) => e.child(icon("draft", t.ansi5)))
       .child(div().flex_none().max_w(140).truncate().text_color(t.muted).child(repos && repo ? `${repo} #${pr.number}` : `#${pr.number}`))
       // Head branch, then the target as "→ base" (kept short, the head truncates first), then the author on the right, as prs shows them.

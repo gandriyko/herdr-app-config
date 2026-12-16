@@ -3,6 +3,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui-base";
 import { AskingTracker } from "./asking.js";
+import { pill } from "./pill.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
@@ -728,17 +729,6 @@ export default class Agents extends View {
       if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
     }
 
-    // A small pill on the chip row, tinted by color.
-    const pill = (color) => h_flex()
-      .h(16)
-      .px(5)
-      .gap(3)
-      .rounded(4)
-      .items_center()
-      .bg(color + "26")
-      .text_size(10.5)
-      .font_medium()
-      .text_color(color);
     // A pill (PR, Jira): ⌘-click runs act without reaching the card; a plain click goes to the card
     // (switches the agent), so a missed click doesn't open the browser. With ⌘ held the pills get a border.
     const cmd = Boolean(this.cmd);

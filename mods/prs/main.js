@@ -3,8 +3,9 @@ import { v_flex, h_flex, Scrollbar, TextView, Input, Textarea, InputState, Texta
 import * as fs from "fs/promises";
 import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, layout, appHome, window } from "herdr";
 import { ensureModels, modelFor, settingsFor, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
-import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, copilotTip, approval, copilotOverview, repoOfUrl } from "./pr-badges.js";
+import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, statusPills, approval, copilotOverview, repoOfUrl } from "./pr-badges.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
+import { pill } from "./pill.js";
 
 // My open pull requests in the repo of the focused folder, via the `gh` CLI. Click opens the PR in a popup
 // (description, who approved, comments and reviews); the popup has Open (browser) and Copy link.
@@ -323,6 +324,8 @@ export default class Prs extends View {
           failed: [...new Set(checks.filter((c) => ci([c]) === "fail").map(checkName))], running: [...new Set(checks.filter((c) => ci([c]) === "wait").map(checkName))],
           approval: approval({ reviews: v.reviews, reviewDecision: v.reviewDecision }), cp: copilotBadge({ reviews: v.reviews, reviewRequests: asked }, cpUrls),
           conflict: v.mergeable === "CONFLICTING", draft: Boolean(v.isDraft), needMe: Boolean(me) && asked.some((x) => x.login === me),
+          // Unresolved threads a person other than the author started, as openPrs counts them (humanOpen).
+          open: threads.filter((n) => { const a = n.comments?.nodes?.[0]?.author; return a && !isCopilot(a) && a.login !== v.author?.login; }).length,
           labels: (v.labels ?? []).map(({ name, color }) => ({ name, color })) };
         this.detail = { me, mineApproved: Boolean(me && by.includes(me)), title: v.title, body: v.body ?? "", author: v.author?.login, from: v.headRefName, to: v.baseRefName, created: v.createdAt,
           approvedBy: by, comments: items, threads: rest, copilot: cp, badges };
@@ -570,36 +573,26 @@ export default class Prs extends View {
 
   // The list row's marks, spelled out under the popup's title: CI, Copilot, approval, conflicts, my review, draft, labels.
   detailBadges(b, pr, t) {
-    const pill = (id, icon, text, color, tip, act) => h_flex().id(id).flex_none().h(24).px(8).gap(6).items_center().rounded(12).border_1().border_color(t.border)
-      .text_size(12).text_color(color ?? t.foreground).when(Boolean(tip), (s) => s.tooltip(tip))
-      .when(Boolean(act), (s) => s.cursor_pointer().hover((h) => h.bg(t.hover)).on_click(act)).child(icon).child(text);
-    const icon = (name, color) => svg(`mods/prs/${name}.svg`).size(13).text_color(color);
-    const dot = { ok: t.done, fail: t.ansi1, wait: t.working }[b.ci] ?? t.border;
+    // The shared pill (pill.js) in the row's colours (statusPills), here with the state in words.
+    const mark = (id, color, text, tip, act) => pill(color).id(id).flex_none().when(Boolean(tip), (s) => s.tooltip(tip))
+      .when(Boolean(act), (s) => s.cursor_pointer().on_click(act)).child(text);
+    const [ciP, apP, cpP] = statusPills(t, { ci: b.ci, approval: b.approval, needMe: b.needMe, cp: b.cp, open: b.open });
     const ciText = { ok: "Checks passed", fail: `${b.failed.length} check${b.failed.length === 1 ? "" : "s"} failed`, wait: `${b.running.length} check${b.running.length === 1 ? "" : "s"} running` }[b.ci] ?? "No checks";
     const ciTip = [b.failed.length ? `Failed: ${b.failed.join(", ")}` : "", b.running.length ? `Running: ${b.running.join(", ")}` : "", b.checks ? "Click to open the checks on GitHub" : ""].filter(Boolean).join("\n");
-    const { level } = b.cp, fill = { high: t.ansi1, low: t.accent, ok: t.done }[level];
-    const cpIcon = div().flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(11).font_semibold()
-      .border_color(fill ?? (level === "asked" ? t.working : t.border)).bg(fill ?? t.background).text_color(fill ? t.background : level === "asked" ? t.working : t.dim)
-      .child(level === "asked" ? svg("mods/prs/spinner.svg").size(11).text_color(t.working).spin(900) : "C");
-    const ap = b.approval;
-    return h_flex().flex_wrap().gap(6).items_center()
-      .child(pill("b-ci", div().size(7).rounded(4).bg(dot), ciText, null, ciTip, b.checks ? () => exec("open", [`${pr.url}/checks`]) : null))
-      .child(pill("b-cp", cpIcon, copilotTip(b.cp), null, null, null))
-      .child(ap === "approved" ? pill("b-ap", icon("approved", t.done), "Approved", t.done)
-        : ap === "changes" ? pill("b-ap", icon("changes", t.ansi1), "Changes requested", t.ansi1) : pill("b-ap", icon("approved", t.border), "Not approved yet", t.muted))
-      .when(b.conflict, (e) => e.child(pill("b-conflict", icon("conflict", mixHex(t.ansi1, t.foreground, 0.6)), "Conflicts with the base branch", mixHex(t.ansi1, t.foreground, 0.6))))
-      .when(b.needMe, (e) => e.child(pill("b-me", icon("review", t.working), "Your review is requested", t.working)))
-      .when(b.draft, (e) => e.child(pill("b-draft", icon("draft", t.ansi5), "Draft", t.ansi5)))
-      .children(this.labelPills(b.labels, t, 12));
+    return h_flex().flex_wrap().gap(4).items_center()
+      .child(mark("b-ci", ciP.color, ciText, ciTip, b.checks ? () => exec("open", [`${pr.url}/checks`]) : null))
+      .child(mark("b-ap", apP.color, apP.tip))
+      .child(mark("b-cp", cpP.color, cpP.tip))
+      .when(b.conflict, (e) => e.child(mark("b-conflict", mixHex(t.ansi1, t.foreground, 0.6), "Conflicts with the base branch")))
+      .when(b.draft, (e) => e.child(mark("b-draft", t.ansi5, "Draft")))
+      .children(this.labelPills(b.labels, t));
   }
 
-  // Labels ("deploy to stand", "not for merge", …) as GitHub shows them: pills in the label's colour, toned to the theme.
-  labelPills(labels, t, size) {
-    return (labels ?? []).map((l) => {
-      const c = l.color ? `#${l.color}` : t.muted;
-      return div().flex_none().max_w(200).truncate().px(size > 10 ? 8 : 6).py(size > 10 ? 2 : 0).rounded(10).border_1().text_size(size)
-        .border_color(mixHex(c, t.background, 0.5)).bg(mixHex(c, t.background, 0.18)).text_color(mixHex(c, t.foreground, 0.55)).child(l.name);
-    });
+  // Labels ("deploy to stand", "not for merge", …): the shared pill (pill.js) in the label's GitHub colour, mixed with the
+  // text colour so a dark label stays readable.
+  labelPills(labels, t) {
+    return (labels ?? []).map((l) => pill(l.color ? mixHex(`#${l.color}`, t.foreground, 0.6) : t.muted).flex_none().max_w(200)
+      .child(div().min_w(0).truncate().child(l.name)));
   }
 
   // Copilot's overview, laid out like GitHub's: verdict, summary, open issues with a severity pill (click opens the thread),
@@ -647,41 +640,19 @@ export default class Prs extends View {
   }
 
   row(pr, t) {
-    const state = pr.ciState;
-    const dot = { ok: t.done, fail: t.ansi1, wait: t.working }[state];
-    const dotTip = { ok: "CI: all checks passed", fail: "CI: a check failed", wait: "CI: checks are running" }[state] ?? "CI: no checks";
-    // Review icon: green check = someone approved, red cross = changes requested, grey check = not approved yet.
-    const ap = pr.approvalState;
-    const [apIcon, apColor, apTip] = ap === "approved" ? ["approved", t.done, "Approved by a reviewer"]
-      : ap === "changes" ? ["changes", t.ansi1, "Changes requested"] : ["approved", t.border, "Not approved yet"];
-    const { level, open } = pr.cpBadge;
     const taskKey = /^[A-Za-z]+-\d+/.exec(pr.title ?? "")?.[0];
-    const fill = { high: t.ansi1, low: t.accent, ok: t.done }[level];
-    const cpTip = copilotTip(pr.cpBadge);
     // The PR of the focused folder's branch (a fork PR's local branch is pr-<n>-<branch>, named by the session-start mod).
     const b = this.branch;
     const current = Boolean(b) && (b === pr.headRefName || b === `pr-${pr.number}-${worktreeSlug(pr.headRefName ?? "")}`);
+    // Status pills under the branch (statusPills: CI, Review, Copilot, colour only; the tooltip spells it out).
+    const soft = mixHex(t.ansi1, t.foreground, 0.6);
+    const pills = statusPills(t, { ci: pr.ciState, approval: pr.approvalState, needMe: pr.needMe, cp: pr.cpBadge, open: pr.humanOpen })
+      .map((p) => pill(p.color).id(`${p.id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key));
     return v_flex().id(`pr-${pr.number}`).flex_none().px(8).py(4).gap(2).rounded(5).cursor_pointer()
       .when(current, (e) => e.bg(t.selected).border_l_2().border_color(t.accent))
       .hover((s) => s.bg(t.hover)).tooltip(`#${pr.number} ${pr.title}\n${pr.headRefName} → ${pr.baseRefName}${pr.hotfix ? "\nLabel: hotfix" : ""}${current ? "\nCurrent branch" : ""}`)
       .on_click(() => this.openPr(pr))
       .child(h_flex().gap(6).items_center()
-        .child(div().id(`ci-${pr.number}`).flex_none().size(9).flex().items_center().justify_center().tooltip(dotTip)
-          .child(div().size(7).rounded(4).bg(dot ?? t.border)))
-        // Copilot badge "C": filled red = open High/Medium threads; filled blue = only Low ones open;
-        // filled green = reviewed, none open; yellow spinner = reviewing (requested); faint = not run yet.
-        .child(div().id(`cp-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().rounded(4).border_1().text_size(11).font_semibold()
-          .border_color(fill ?? (level === "asked" ? t.working : t.border)).bg(fill ?? t.background)
-          .text_color(fill ? t.background : level === "asked" ? t.working : t.dim)
-          .tooltip(cpTip).child(level === "asked" ? svg("mods/prs/spinner.svg").size(11).text_color(t.working).spin(900) : "C"))
-        .child(div().id(`ap-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().tooltip(apTip)
-          .child(svg(`mods/prs/${apIcon}.svg`).size(14).text_color(apColor)))
-        // Merge conflicts with the base branch (gh's mergeable; UNKNOWN while GitHub works it out shows nothing).
-        .when(pr.mergeable === "CONFLICTING", (e) => e.child(div().id(`conflict-${pr.number}`).flex_none().size(15).flex().items_center().justify_center()
-          .tooltip(`Conflicts with ${pr.baseRefName ?? "the base branch"}`).child(svg("mods/prs/conflict.svg").size(13).text_color(mixHex(t.ansi1, t.foreground, 0.6)))))
-        // My review is requested: an eye in the theme's "working" colour, so the PR stands out as one to look at.
-        .when(Boolean(pr.needMe), (e) => e.child(div().id(`me-${pr.number}`).flex_none().size(15).flex().items_center().justify_center()
-          .tooltip("Your review is requested").child(svg("mods/prs/review.svg").size(14).text_color(t.working))))
         // A "hotfix" label: the title in the theme's red, softened toward the text colour (ansi1 alone glares).
         .child(div().flex_1().min_w(0).truncate().when(pr.hotfix, (e) => e.text_color(mixHex(t.ansi1, t.foreground, 0.6))).child(pr.title))
         // Copy the task key that starts the title (DA-20323: …); the row's own click doesn't fire.
@@ -697,7 +668,7 @@ export default class Prs extends View {
         // Draft: a purple "draft pull request" icon (theme's ansi5, a colour no other mark here uses).
         .when(pr.isDraft, (e) => e.child(div().id(`draft-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().tooltip("Draft: not ready for review")
           .child(svg("mods/prs/draft.svg").size(14).text_color(t.ansi5)))))
-      .child(h_flex().pl(13).gap(6).text_size(11).text_color(t.dim)
+      .child(h_flex().gap(6).text_size(11).text_color(t.dim)
         .child(div().min_w(0).truncate().child(pr.headRefName))
         // Target branch: "→ base", kept short; the head branch truncates first.
         .when(Boolean(pr.baseRefName), (e) => e.child(div().id(`base-${pr.number}`).flex_none().max_w(110).truncate().text_color(t.muted)
@@ -705,7 +676,12 @@ export default class Prs extends View {
         .child(div().flex_none().child(`#${pr.number}`))
         .child(div().flex_1())
         .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))))
-      .when(Boolean(pr.labels?.length), (e) => e.child(h_flex().pl(13).gap(4).flex_wrap().children(this.labelPills(pr.labels, t, 10))));
+      .child(h_flex().gap(3).flex_wrap().items_center()
+        .children(pills)
+        // Merge conflicts with the base branch (gh's mergeable; UNKNOWN while GitHub works it out shows nothing).
+        .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(soft).id(`conflict-${pr.number}`).flex_none().tooltip(`Conflicts with ${pr.baseRefName ?? "the base branch"}`)
+          .child(svg("mods/prs/conflict.svg").size(10)).child("conflicts")))
+        .children(this.labelPills(pr.labels, t)));
   }
 
   // My PRs on top, then everyone else's (those waiting for my review first), each under a small heading.

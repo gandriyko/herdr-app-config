@@ -5,14 +5,15 @@
 // jira mods send, so gh's disk cache answers whichever mod asks second within 60 s.
 import { approval, copilotBadge, isCopilot, openPrs } from "./pr-badges.js";
 
-// A PR pill's state, one colour each (prStateColor): "fail" red: checks fail, changes requested, Copilot left open
+// A PR pill's state, one colour each (prStateColor): "fail" red: checks fail, changes requested, a person's review
+// thread is unresolved, Copilot left open
 // High/Medium threads or a conflict; "pending" yellow: checks run or Copilot hasn't reviewed yet; "review" blue: all
 // good, only a human approval is missing; "ready" green: approved too; "none" grey: no checks, or a draft.
 export const prStateColor = (t, s) => ({ fail: t.blocked, pending: t.working, review: t.ansi4 ?? t.accent, ready: t.done }[s] ?? t.muted);
 
 // A PR pill's tooltip: the state and what makes it so.
 export const prTip = (pr) => `PR #${pr.n} · ${{
-  fail: ["checks failing", pr.ch && "changes requested", pr.cp && "Copilot: open High/Medium threads", pr.cf && "conflicts with the base branch"]
+  fail: ["checks failing", pr.ch && "changes requested or open review threads", pr.cp && "Copilot: open High/Medium threads", pr.cf && "conflicts with the base branch"]
     .filter((x, i) => i > 0 ? x : pr.c === "fail").join(" · "),
   pending: pr.c === "pending" ? "checks running" : "checks passed · waiting for Copilot's review",
   review: "checks passed, Copilot clean · waiting for a human approval",
@@ -244,11 +245,11 @@ export async function refreshPrs(st, places, exec, alive) {
     }
     try {
       const prs = {};
-      // s: the pill's state (prStateColor). ch: changes requested; cp: Copilot's open High/Medium threads; cf: a conflict;
+      // s: the pill's state (prStateColor). ch: changes requested or a person's review thread still open; cp: Copilot's open High/Medium threads; cf: a conflict;
       // dr: a draft; rd: the approvers' logins.
       for (const pr of list) {
         const c = CHECKS[pr.statusCheckRollup[0]?.state] ?? "none", cpLevel = copilotBadge(pr, pr.cpUrls).level, ap = approval(pr);
-        const ch = ap === "changes", cp = cpLevel === "high", cf = pr.mergeable === "CONFLICTING", dr = Boolean(pr.isDraft);
+        const ch = ap === "changes" || pr.humanOpen > 0, cp = cpLevel === "high", cf = pr.mergeable === "CONFLICTING", dr = Boolean(pr.isDraft);
         const by = (pr.reviews ?? []).filter((v) => v.state === "APPROVED" && !isCopilot(v.author)).map((v) => v.author?.login).filter(Boolean);
         const s = c === "fail" || ch || cp || cf ? "fail" : dr || c === "none" ? "none" : c === "pending" || !(cpLevel === "ok" || cpLevel === "low") ? "pending"
           : ap === "approved" ? "ready" : "review";

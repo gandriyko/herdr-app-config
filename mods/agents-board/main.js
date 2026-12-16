@@ -4,6 +4,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
 import { AskingTracker } from "./asking.js";
+import { pill } from "./pill.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
@@ -776,20 +777,11 @@ export default class Board extends View {
     // the pills get a border and a hover fill.
     const cmd = Boolean(this.cmd);
     const trackCmd = (on, cx) => { if (on !== cmd) { this.cmd = on; cx.notify(); } };
-    const pill = (id, color, tip, act) => h_flex()
+    const linkPill = (id, color, tip, act) => pill(color)
       .id(id)
       .flex_none()
-      .h(16)
-      .px(5)
-      .gap(3)
-      .rounded(4)
-      .items_center()
-      .bg(color + "26")
       .border_1()
       .border_color(cmd ? color : color + "00")
-      .text_size(10.5)
-      .font_medium()
-      .text_color(color)
       .when(cmd, (el) => el.cursor_pointer().hover((s) => s.bg(color + "40")))
       .tooltip(`${tip} (⌘-click)`)
       .on_click((e, cx) => { if (!e.modifiers.platform) return; cx.stop_propagation(); act(); });
@@ -797,7 +789,7 @@ export default class Board extends View {
     // With the issue's status from the jira mod (jiraStatus): "DA-1 · In Progress" in the status colour.
     const jiraPill = (r) => {
       const st = jiraStatus(t, r.jira);
-      return pill(`jira-${r.a.address}`, st?.color ?? t.accent, `Open ${r.jira} in Jira${st ? ` · ${st.name}` : ""}`,
+      return linkPill(`jira-${r.a.address}`, st?.color ?? t.accent, `Open ${r.jira} in Jira${st ? ` · ${st.name}` : ""}`,
         () => exec("open", [`${jiraSite}/browse/${r.jira}`], { timeout: 10000 }).catch(() => {}))
         .child(div().max_w(170).truncate().child(st ? `${r.jira} · ${st.name}` : r.jira));
     };
@@ -805,7 +797,7 @@ export default class Board extends View {
       const pr = r.pr;
       const cwd = placeOf.get(r.a.address)?.cwd;
       // The colour is the state (prStateColor: red, yellow, blue, green, grey); the tooltip says why (prTip).
-      return pill(`pr-${r.a.address}`, prStateColor(t, pr.s), prTip(pr),
+      return linkPill(`pr-${r.a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
         .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none()))
