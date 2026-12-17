@@ -1,6 +1,10 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, Background, PathBuilder } from "gpui-kit";
+
+// The working card's left glow: a rect from just inside its 2 px yellow edge to 60% of the width, so the square
+// path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
+const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("60%", "0%").line_to("60%", "100%").line_to(2, "100%").close().build();
 import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
@@ -452,7 +456,7 @@ export default class Agents extends View {
   card(t, o) {
     // row: line 1's height; the icon sits centred in a slot of the same height, level with the text.
     const sz = o.small ? { pad: [5, 7], gap: 3, col: 14, colGap: 4, title: 12, report: 11.5, lh: 15, row: 16 } : { pad: [8, 9], gap: 4, col: 16, colGap: 6, report: 12, lh: 17, row: 18 };
-    const { blocked, focused } = o;
+    const { blocked, focused, working } = o;
     return v_flex()
       .id(o.id)
       .py(sz.pad[0])
@@ -467,6 +471,10 @@ export default class Agents extends View {
       .bg(blocked ? t.blocked + "14" : focused ? t.selected : t.background + "00")
       .cursor_pointer()
       .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
+      // Working: a yellow left edge that follows the card's rounded corners (a left-only border on an overlay the
+      // card's size; gpui has one border colour per element), with the yellow time, marks it without animation.
+      .when(Boolean(working), (el) => el.child(div().absolute().top(-1).bottom(-1).left(-1).right(-1).rounded(o.small ? 6 : 7).border_l(2).border_color(t.working)
+        .child(globalThis.window.paint_path(GLOW, Background.linear_gradient(90, `${t.working}1a`, `${t.working}00`)).absolute().top(0).left(0).size_full())))
       .child(h_flex()
         .gap(o.small ? 6 : 7)
         .items_start()
@@ -504,11 +512,12 @@ export default class Agents extends View {
       id: `sub-${k.address}`,
       small: true,
       blocked: st === "blocked",
+      working: st === "working",
       focused: k.address === shown,
       pic: icon(k.program, 14, t.foreground),
-      glyph: glyph(t, st, "mods/agents-copy/", undefined, when),
+      glyph: glyph(t, st, "mods/agents-copy/"),
       title: [div().min_w(0).truncate().text_color(t.foreground).font_semibold().child(k.name || k.template || prog || k.address)],
-      right: [when && div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : t.dim).child(duration(now - when))],
+      right: [when && div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : st === "working" ? t.working : t.dim).when(st === "working", (el) => el.font_semibold()).child(duration(now - when))],
       report: report || prog || k.address,
       reportOn: Boolean(report),
       eye: !k.address.includes("/") && this.eyeBtn(t, k.address),
@@ -840,7 +849,8 @@ export default class Agents extends View {
       // Time, and on hover the waiting and pin buttons, share one fixed slot, so hovering doesn't change the
       // headline's width.
       const timeOrPin = h_flex().flex_none().w(40).h(18).gap(1).items_center().justify_end().whitespace_nowrap().overflow_hidden()
-        .text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim)
+        .text_size(11).text_color(a.status === "blocked" ? t.blocked : a.status === "working" ? t.working : t.dim)
+        .when(a.status === "working", (el) => el.font_semibold())
         .children(this.hovered === a.address ? [menuBtn] : [when ? duration(now - when) : ""]);
       const picFold = (p) => div().id(`agent-fold-${a.address}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => {
@@ -867,7 +877,7 @@ export default class Agents extends View {
       // With no Jira or PR chip, the git branch (not a detached HEAD) as a grey pill, not clickable.
       const b = placeOf.get(a.address)?.branch;
       const branch = !pr && !jiraKey && b && b !== "HEAD" ? b : null;
-      const g = glyph(t, a.status, "mods/agents-copy/", waitOf(a), a.since);
+      const g = glyph(t, a.status, "mods/agents-copy/", waitOf(a));
       // Waiting on another person or QA: only the texts go grey, so it doesn't draw the eye; icons, chips and
       // buttons keep their colours to stay readable.
       const waiting = a.status === "waiting";
@@ -877,6 +887,7 @@ export default class Agents extends View {
       return hover(this.card(t, {
         id: `ag-${a.address}`,
         blocked,
+        working: a.status === "working",
         focused: a.focused,
         pic: pic && picFold(pic),
         glyph: g,

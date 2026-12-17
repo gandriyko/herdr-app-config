@@ -1,6 +1,10 @@
 // Agents as a kanban: Needs you, Working, Done (unseen), Waiting (on another person).
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, Background, PathBuilder } from "gpui-kit";
+
+// The working card's left glow: a rect from just inside its 2 px yellow edge to 60% of the width, so the square
+// path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
+const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("60%", "0%").line_to("60%", "100%").line_to(2, "100%").close().build();
 import { v_flex, h_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
 import { AskingTracker } from "./asking.js";
@@ -996,12 +1000,13 @@ export default class Board extends View {
       const a = r.a;
       const sub = opts.nested ? null : r.sub;
       const blocked = a.status === "blocked";
+      const working = a.status === "working";
       const on = this.sel === a.address;
       const current = a.focused || a.address === curAddr;
       // Under the pointer: only this card shows the "…" menu button.
       const lit = this.hovered === a.address;
       const pic = icon(a.program, 16, t.foreground);
-      const g = glyph(t, a.status, ICONS, waitOf(a), a.since);
+      const g = glyph(t, a.status, ICONS, waitOf(a));
       const waiting = a.status === "waiting";
       return v_flex()
         .id(`card-${a.address}`)
@@ -1025,6 +1030,10 @@ export default class Board extends View {
         .bg(blocked ? t.blocked + "14" : current ? t.accent + "38" : t.raised)
         .border_1()
         .border_color(on ? t.accent : blocked ? t.blocked + "66" : current ? t.accent + "99" : t.border)
+        // Working: a yellow left edge that follows the card's rounded corners (a left-only border on an overlay the
+        // card's size; gpui has one border colour per element), with the yellow time, marks it without animation.
+        .when(working, (el) => el.child(div().absolute().top(-1).bottom(-1).left(-1).right(-1).rounded(7).border_l(2).border_color(t.working)
+          .child(globalThis.window.paint_path(GLOW, Background.linear_gradient(90, `${t.working}1a`, `${t.working}00`)).absolute().top(0).left(0).size_full())))
         // Waiting on another person or QA: only the texts go grey (`waiting` below), so it doesn't draw the eye;
         // icons, pills and buttons keep their colours to stay readable.
         .cursor_pointer()
@@ -1051,7 +1060,7 @@ export default class Board extends View {
                     .when(Boolean(r.jira), (el) => el.child(jiraPill(r)))
                     .when(Boolean(r.pr), (el) => el.child(prPill(r)))
                     .child(div().flex_1())
-                    .child(div().flex_none().flex().justify_end().whitespace_nowrap().overflow_hidden().text_size(11).text_color(blocked ? t.blocked : t.dim).child(timeText(r))),
+                    .child(div().flex_none().flex().justify_end().whitespace_nowrap().overflow_hidden().text_size(11).text_color(blocked ? t.blocked : working ? t.working : t.dim).when(working, (el) => el.font_semibold()).child(timeText(r))),
                 )
                 .when(Boolean(sub), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(`↳ sub-agent of ${sub}`)))
                 .child(
