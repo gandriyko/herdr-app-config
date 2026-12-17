@@ -28,6 +28,10 @@ hc <command> --help; herdr-app commands   # exact arguments
 - `$HC_TERMINAL_ID` must be set (e.g. `t15c`): it is your address. If not, you are not inside
   Herdr: say so and stop. It is a terminal address, not a pane ID.
 - `<t>` below is a terminal: an ID (`t7`), a name (`review`) or `machine/t7`.
+- `$HC_TERMINAL_ID` goes stale after a context compaction or resume. Before starting a child,
+  check `hc get "$HC_TERMINAL_ID"`. On `not_found`, take your live address from `hc ls`: the
+  agent terminal with your `cwd` and status `working`. Use that address for `--parent` and for
+  every report line in tasks.
 
 ## 1. Start an agent or a program
 
@@ -41,6 +45,10 @@ hc run --bg --name review --cwd "$dir" reviewer "$TASK"
 - Run agents interactively, never in a one-shot print mode (`claude -p`, `codex exec`,
   `copilot -p`, `pi -p`): they must stay watchable and take another turn.
 - Put the first task in `run`: a send to a booting agent can be dropped.
+- Always `--parent <your address>` (step 0): the child must show nested under your tab in the
+  user's agents panel. Right after launch check `hc get <child> --json | jq .parent`. If it isn't
+  your address, kill and restart the child before it changes files: `hc` can't reparent a
+  running terminal.
 - Children end when you end. `--outlive-parent` only when the user wants them to keep running.
 - Children don't start more agents unless you assign that.
 
