@@ -25,8 +25,6 @@ struct Topic {
     custom: String,
     ai: String,
     opening: String,
-    /// The first slash command (`/worklog`): the topic only when no prompt says more.
-    command: String,
 }
 
 /// Commands that change the session, not say what it is about.
@@ -35,7 +33,7 @@ const PLUMBING: &[&str] = &["/clear", "/compact", "/rename", "/resume", "/model"
 impl Topic {
     fn text(&self, inherited: &str) -> &str {
         let custom = if self.custom == inherited { "" } else { self.custom.as_str() };
-        [custom, self.ai.as_str(), self.opening.as_str(), self.command.as_str()]
+        [custom, self.ai.as_str(), self.opening.as_str()]
             .into_iter()
             .find(|s| !s.is_empty())
             .unwrap_or("")
@@ -163,14 +161,10 @@ impl Followed {
             Some("custom-title") => self.topic.custom = get("customTitle"),
             Some("ai-title") => self.topic.ai = get("aiTitle"),
             // Meta lines are Claude Code's own (a skill's body, a caveat).
+            // The first prompt or slash command (`/worklog`) names the session.
             Some("user") if v.get("isMeta") != Some(&Value::Bool(true)) => {
-                let Some(m) = v.get("message") else { return };
-                if let Some(o) = opening(m) {
+                if let Some(o) = v.get("message").and_then(|m| opening(m).or_else(|| command(m))) {
                     self.topic.opening = o;
-                } else if self.topic.command.is_empty()
-                    && let Some(c) = command(m)
-                {
-                    self.topic.command = c;
                 }
             }
             _ => {}
@@ -270,7 +264,7 @@ mod tests {
         f.line(br#"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: /x"}]}}"#);
         assert_eq!(f.topic.text("Old"), "/worklog");
         f.line(br#"{"type":"user","message":{"role":"user","content":"Fix the login page\nmore"}}"#);
-        assert_eq!(f.topic.text("Old"), "Fix the login page");
+        assert_eq!(f.topic.text("Old"), "/worklog");
         f.line(br#"{"type":"ai-title","aiTitle":"Login fix","sessionId":"x"}"#);
         assert_eq!(f.topic.text("Old"), "Login fix");
         f.line(br#"{"type":"custom-title","customTitle":"Mine","sessionId":"x"}"#);
