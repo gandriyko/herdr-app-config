@@ -2,9 +2,9 @@
 
 import { View, div, svg, Background, PathBuilder } from "gpui-kit";
 
-// The working card's left glow: a rect from just inside its 2 px yellow edge to 60% of the width, so the square
+// The working card's left glow: a rect from just inside its 2 px yellow edge to 55% of the width, so the square
 // path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
-const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("60%", "0%").line_to("60%", "100%").line_to(2, "100%").close().build();
+const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("55%", "0%").line_to("55%", "100%").line_to(2, "100%").close().build();
 import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
@@ -473,8 +473,8 @@ export default class Agents extends View {
       .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
       // Working: a yellow left edge that follows the card's rounded corners (a left-only border on an overlay the
       // card's size; gpui has one border colour per element), with the yellow time, marks it without animation.
-      .when(Boolean(working), (el) => el.child(div().absolute().top(-1).bottom(-1).left(-1).right(-1).rounded(o.small ? 6 : 7).border_l(2).border_color(t.working)
-        .child(globalThis.window.paint_path(GLOW, Background.linear_gradient(90, `${t.working}1a`, `${t.working}00`)).absolute().top(0).left(0).size_full())))
+      .when(Boolean(working), (el) => el.child(div().absolute().top(-1).bottom(-1).left(-1).right(-1).rounded(o.small ? 6 : 7).border_l(2).border_color(`${t.working}d9`)
+        .child(globalThis.window.paint_path(GLOW, Background.linear_gradient(90, `${t.working}14`, `${t.working}00`)).absolute().top(0).left(0).size_full())))
       .child(h_flex()
         .gap(o.small ? 6 : 7)
         .items_start()
