@@ -54,6 +54,8 @@
 !mods/agents-copy/**
 !mods/files-copy/
 !mods/files-copy/**
+!mods/pane-copy/
+!mods/pane-copy/**
 !mods/session-start/
 !mods/session-start/**
 mods/*/gpui-kit.d.ts

@@ -1,6 +1,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, closeOverlay, props, theme, window, layout, settings, nextCommand } from "herdr";
+import { ticksIcon, everyTick } from "./ticks.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -63,6 +64,7 @@ export default class Tabs extends View {
     this.widths = new Map(); // tab id -> width in script px, for the hidden counts
     this.edges = { left: [], right: [] };
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
+    everyTick(cx, () => (spaces().find((s) => s.active)?.tabs ?? []).filter((c) => c.status === "working").map((c) => c.working_since));
     // keys.json: "cmd-shift-j": "tabs-copy.jira" (any panel id works: tabs-copy.files, tabs-copy.changes);
     // "cmd-shift-t": "tabs-copy.new" opens the + popup.
     cx.spawn(async () => {
@@ -134,7 +136,7 @@ export default class Tabs extends View {
           .on_click(() => pick(tab))
           .child(div().size(14).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
           .child(div().flex_1().min_w(0).truncate().child(name))
-          .when(tab.status === "working", el => el.child(svg("mods/tabs-copy/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+          .when(tab.status === "working", el => el.child(svg(ticksIcon("mods/tabs-copy/", tab.working_since)).size(12).flex_none().text_color(t.working)))
           .when(tab.status === "blocked" || tab.status === "done", el => el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])));
       }));
   }
@@ -233,7 +235,7 @@ export default class Tabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(div().flex_none().child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(!squeeze && c.status === "working", el => el.child(svg("mods/tabs-copy/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(!squeeze && c.status === "working", el => el.child(svg(ticksIcon("mods/tabs-copy/", c.working_since)).size(12).flex_none().text_color(t.working)))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim)
           .accessibility_label("Close tab").tooltip("Close tab").on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/tabs-copy/close.svg").size(12))));

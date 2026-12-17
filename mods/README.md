@@ -28,6 +28,7 @@ when one of them is absent.
 | [history](history/MOD.md) | Search and read past agent sessions (Claude, Codex, ...) via the human-history tool, with resume and an AI mode that asks Claude or Codex about them |
 | [jira](jira/MOD.md) | Panel with my open Jira issues (grouped by sprint or status, sorted in board order or by date) and optional project backlogs, each issue with its open PRs (CI, Copilot, approval) and the current worktree's issue highlighted |
 | [prs](prs/MOD.md) | Panel listing my (or all) open GitHub PRs for the focused repo, with detail, approve, create-PR and AI review/description. |
+| [pane-copy](pane-copy/MOD.md) | Pane header (clone of pane) with program icon, name, folder, a static 12-tick working clock (one tick per 5 minutes), Needs you / done marks and split, zoom, close buttons on hover. |
 | [session-start](session-start/MOD.md) | Start session dialog (opened by jira and prs): an agent on a task in a new worktree or here, as a new session or a past one resumed. |
 | [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, Claude Code and Codex subscription limits, a keep-awake button and a command-palette hint. |
 | [tabs-copy](tabs-copy/MOD.md) | Top tab bar with space tabs, hidden-tab counts, side-panel toggle buttons and window controls. |

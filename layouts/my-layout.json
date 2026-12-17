@@ -93,7 +93,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "pane-copy"
                     },
                     "reveal": "always",
                     "height": 30,
