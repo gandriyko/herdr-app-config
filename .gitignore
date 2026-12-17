@@ -38,6 +38,8 @@
 !mods/wb-diff/**
 !mods/changes-copy/
 !mods/changes-copy/**
+!mods/git-graph/
+!mods/git-graph/**
 !mods/jira/
 !mods/jira/**
 !mods/prs/
@@ -52,10 +54,10 @@
 !mods/agents-board/**
 !mods/agents-copy/
 !mods/agents-copy/**
-!mods/files-copy/
-!mods/files-copy/**
 !mods/pane-copy/
 !mods/pane-copy/**
+!mods/files-copy/
+!mods/files-copy/**
 !mods/session-start/
 !mods/session-start/**
 mods/*/gpui-kit.d.ts

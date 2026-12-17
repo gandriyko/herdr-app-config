@@ -2,6 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, Scrollbar, Input, InputState, TextareaState } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, run, shared, setShared, props, openOverlay, closeOverlay, window, notify, layout } from "herdr";
 import { ensureModels, models, modelFor, settingsFor, setUse, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
+import { treeOrder, treeRows } from "./file-tree.js";
 
 // The repo's own rules for commit messages, as "### path\n<text>" blocks: tracked agent docs (CLAUDE.md, AGENTS.md,
 // .claude rules/skills/commands, .github instructions) that mention commit messages most, then CLAUDE.md.
@@ -14,16 +15,6 @@ async function commitRules(root, on) {
   return paths.map((p, i) => texts[i]?.trim() ? `### ${p}\n${texts[i].trim().slice(0, 8000)}` : "").filter(Boolean).join("\n\n");
 }
 
-// The tree view's order: at every level folders first, then files, each by name.
-function treeOrder(a, b) {
-  const x = a.split("/"), y = b.split("/");
-  for (let i = 0; ; i++) {
-    const xd = i < x.length - 1, yd = i < y.length - 1;
-    if (xd !== yd) return xd ? -1 : 1;
-    if (x[i] !== y[i]) return x[i].localeCompare(y[i]);
-    if (!xd) return 0;
-  }
-}
 
 // A pane without a folder (the wb-diff tab, any mod pane) has the keyboard after a click on a file: then the
 // panel stays on the last place it knew in this space, instead of falling back to the space's own folder.
@@ -318,33 +309,7 @@ export default class Changes extends View {
   // Flat file rows, or folders-first tree rows (single-child folder chains are merged: a/b/c).
   listRows() {
     if (this.view !== "tree") return this.files.map((f) => ({ file: f, depth: 0 }));
-    const top = { dirs: new Map(), files: [] };
-    for (const f of this.files) {
-      const parts = f.path.split("/"), name = parts.pop();
-      let node = top;
-      for (const part of parts) {
-        if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] });
-        node = node.dirs.get(part);
-      }
-      node.files.push({ file: f, name });
-    }
-    const count = (n) => n.files.length + [...n.dirs.values()].reduce((sum, d) => sum + count(d), 0);
-    const rows = [];
-    const walk = (node, prefix, depth) => {
-      for (const [name, first] of [...node.dirs].sort((a, b) => a[0].localeCompare(b[0]))) {
-        let label = name, dir = first, path = prefix + name;
-        while (dir.files.length === 0 && dir.dirs.size === 1) {
-          const [k, v] = [...dir.dirs][0];
-          label += "/" + k; path += "/" + k; dir = v;
-        }
-        const open = !this.collapsed.has(path);
-        rows.push({ dir: true, path, label, depth, open, count: count(dir) });
-        if (open) walk(dir, path + "/", depth + 1);
-      }
-      for (const entry of node.files.sort((a, b) => a.name.localeCompare(b.name))) rows.push({ ...entry, depth });
-    };
-    walk(top, "", 0);
-    return rows;
+    return treeRows(this.files, this.collapsed);
   }
 
   dirRow(r, t) {

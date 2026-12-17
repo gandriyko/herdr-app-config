@@ -152,6 +152,13 @@
                       }
                     },
                     {
+                      "id": "git",
+                      "type": "block",
+                      "content": {
+                        "mod": "git-graph"
+                      }
+                    },
+                    {
                       "id": "jira",
                       "type": "block",
                       "content": {

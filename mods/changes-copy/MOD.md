@@ -16,6 +16,7 @@ Extended copy of `changes`. Shows uncommitted or branch-scope changes as list or
 ## Files
 - main.js: panel UI, git calls, watching, commit/push, diff tab opening.
 - ai.js: model registry, per-project settings, prompt running (`runModel`).
+- file-tree.js: the tree view's rows and order (`treeRows`, `treeOrder`). Copy of `lib/file-tree.js`; edit it there and run `scripts/sync-lib`.
 - changes.svg, icons/*.svg: panel icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
