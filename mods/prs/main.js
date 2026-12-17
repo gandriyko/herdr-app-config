@@ -664,10 +664,7 @@ export default class Prs extends View {
         .child(div().id(`wt-${pr.number}`).flex_none().size(18).flex().items_center().justify_center().rounded(4)
           .text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(this.worktreeTip(pr))
           .on_click((_e, cx) => { cx.stop_propagation(); this.work(pr); })
-          .child(svg("mods/prs/session.svg").size(12)))
-        // Draft: a purple "draft pull request" icon (theme's ansi5, a colour no other mark here uses).
-        .when(pr.isDraft, (e) => e.child(div().id(`draft-${pr.number}`).flex_none().size(15).flex().items_center().justify_center().tooltip("Draft: not ready for review")
-          .child(svg("mods/prs/draft.svg").size(14).text_color(t.ansi5)))))
+          .child(svg("mods/prs/session.svg").size(12))))
       .child(h_flex().gap(6).text_size(11).text_color(t.dim)
         .child(div().min_w(0).truncate().child(pr.headRefName))
         // Target branch: "→ base", kept short; the head branch truncates first.
@@ -678,6 +675,9 @@ export default class Prs extends View {
         .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))))
       .child(h_flex().gap(3).flex_wrap().items_center()
         .children(pills)
+        // Draft: a purple pill (theme's ansi5, a colour no other mark here uses).
+        .when(pr.isDraft, (e) => e.child(pill(t.ansi5).id(`draft-${pr.number}`).flex_none().tooltip("Draft: not ready for review")
+          .child(svg("mods/prs/draft.svg").size(10)).child("draft")))
         // Merge conflicts with the base branch (gh's mergeable; UNKNOWN while GitHub works it out shows nothing).
         .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(soft).id(`conflict-${pr.number}`).flex_none().tooltip(`Conflicts with ${pr.baseRefName ?? "the base branch"}`)
           .child(svg("mods/prs/conflict.svg").size(10)).child("conflicts")))
