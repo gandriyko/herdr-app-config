@@ -146,11 +146,16 @@ pub fn name(tab: &Tab, focused: Option<&str>, claude: &mut claude::Reader) -> Op
     let activity = match pane.app.as_deref() {
         Some(app) => {
             let mut a = agent_title(pane, app, &folder);
-            if a.is_empty()
-                && app == "claude-code"
+            if app == "claude-code"
                 && let Some(fg) = &pane.foreground
             {
-                a = clean(&claude.topic(fg.pid));
+                // After `/clear` Claude Code keeps the old name as its terminal title.
+                if !a.is_empty() && a == clean(&claude.inherited(fg.pid)) {
+                    a.clear();
+                }
+                if a.is_empty() {
+                    a = clean(&claude.topic(fg.pid));
+                }
             }
             a
         }

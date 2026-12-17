@@ -25,14 +25,19 @@ struct Topic {
     custom: String,
     ai: String,
     opening: String,
+    /// The first slash command (`/worklog`): the topic only when no prompt says more.
+    command: String,
 }
 
+/// Commands that change the session, not say what it is about.
+const PLUMBING: &[&str] = &["/clear", "/compact", "/rename", "/resume", "/model", "/effort", "/fast", "/config"];
+
 impl Topic {
-    fn text(&self) -> &str {
-        [&self.custom, &self.ai, &self.opening]
+    fn text(&self, inherited: &str) -> &str {
+        let custom = if self.custom == inherited { "" } else { self.custom.as_str() };
+        [custom, self.ai.as_str(), self.opening.as_str(), self.command.as_str()]
             .into_iter()
             .find(|s| !s.is_empty())
-            .map(String::as_str)
             .unwrap_or("")
     }
 }
@@ -49,6 +54,9 @@ struct Followed {
 struct PidSession {
     id: String,
     cwd: String,
+    /// A name given before the last `/clear`: Claude Code carries it into the
+    /// new session (transcript and terminal title), but it names the old work.
+    inherited: String,
     read: Instant,
 }
 
@@ -85,19 +93,30 @@ fn locate(id: &str, cwd: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// The first line of a user prompt, unless it is something Claude Code put
-/// there itself (a command, a caveat, a system reminder, a tool result).
-fn opening(message: &Value) -> Option<String> {
-    let content = message.get("content")?;
-    let text = match content {
-        Value::String(s) => s.clone(),
+/// The text of a user message (a string, or its first text part).
+fn text_of(message: &Value) -> Option<String> {
+    match message.get("content")? {
+        Value::String(s) => Some(s.clone()),
         Value::Array(parts) => parts
             .iter()
             .find(|p| p.get("type").and_then(Value::as_str) == Some("text"))
             .and_then(|p| p.get("text").and_then(Value::as_str))
-            .map(str::to_string)?,
-        _ => return None,
-    };
+            .map(str::to_string),
+        _ => None,
+    }
+}
+
+/// The slash command a user line runs (`/worklog`), unless it is plumbing.
+fn command(message: &Value) -> Option<String> {
+    let text = text_of(message)?;
+    let name = text.split("<command-name>").nth(1)?.split("</command-name>").next()?.trim();
+    (name.starts_with('/') && !PLUMBING.contains(&name)).then(|| name.to_string())
+}
+
+/// The first line of a user prompt, unless it is something Claude Code put
+/// there itself (a command, a caveat, a system reminder, a tool result).
+fn opening(message: &Value) -> Option<String> {
+    let text = text_of(message)?;
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     if line.starts_with('<') || line.starts_with("Caveat:") || line.starts_with('/') {
         return None;
@@ -143,9 +162,15 @@ impl Followed {
         match v.get("type").and_then(Value::as_str) {
             Some("custom-title") => self.topic.custom = get("customTitle"),
             Some("ai-title") => self.topic.ai = get("aiTitle"),
-            Some("user") if self.topic.opening.is_empty() => {
-                if let Some(o) = v.get("message").and_then(opening) {
+            // Meta lines are Claude Code's own (a skill's body, a caveat).
+            Some("user") if v.get("isMeta") != Some(&Value::Bool(true)) => {
+                let Some(m) = v.get("message") else { return };
+                if let Some(o) = opening(m) {
                     self.topic.opening = o;
+                } else if self.topic.command.is_empty()
+                    && let Some(c) = command(m)
+                {
+                    self.topic.command = c;
                 }
             }
             _ => {}
@@ -170,21 +195,35 @@ impl Reader {
         }
     }
 
-    fn session_of(&mut self, pid: i64) -> Option<(String, String)> {
+    /// Session id, folder and inherited name of process `pid`.
+    fn session_of(&mut self, pid: i64) -> Option<(String, String, String)> {
         let fresh = self.pids.get(&pid).is_some_and(|p| p.read.elapsed() < SESSION_REFRESH);
         if !fresh {
             let path = claude_dir().join("sessions").join(format!("{pid}.json"));
             let v: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
             let id = v.get("sessionId")?.as_str()?.to_string();
             let cwd = v.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string();
-            self.pids.insert(pid, PidSession { id, cwd, read: Instant::now() });
+            // `sessionSince` appears only after a `/clear`.
+            let num = |k: &str| v.get(k).and_then(Value::as_i64);
+            let inherited = match (num("nameSince"), num("sessionSince")) {
+                (Some(named), Some(cleared)) if named < cleared => {
+                    v.get("name").and_then(Value::as_str).unwrap_or_default().trim().to_string()
+                }
+                _ => String::new(),
+            };
+            self.pids.insert(pid, PidSession { id, cwd, inherited, read: Instant::now() });
         }
-        self.pids.get(&pid).map(|p| (p.id.clone(), p.cwd.clone()))
+        self.pids.get(&pid).map(|p| (p.id.clone(), p.cwd.clone(), p.inherited.clone()))
+    }
+
+    /// The name process `pid` carried over a `/clear`, or "".
+    pub fn inherited(&mut self, pid: i64) -> String {
+        self.session_of(pid).map(|s| s.2).unwrap_or_default()
     }
 
     /// The topic of the Claude Code session held by process `pid`, or "".
     pub fn topic(&mut self, pid: i64) -> String {
-        let Some((id, cwd)) = self.session_of(pid) else { return String::new() };
+        let Some((id, cwd, inherited)) = self.session_of(pid) else { return String::new() };
         let poll = self.poll;
         let f = self.sessions.entry(id.clone()).or_insert_with(|| Followed {
             path: None,
@@ -200,7 +239,7 @@ impl Reader {
             f.path = locate(&id, &cwd);
         }
         f.read_new();
-        f.topic.text().to_string()
+        f.topic.text(&inherited).to_string()
     }
 }
 
@@ -223,13 +262,18 @@ mod tests {
             topic: Topic::default(),
             used: 0,
         };
+        f.line(br#"{"type":"custom-title","customTitle":"Old","sessionId":"x"}"#);
+        assert_eq!(f.topic.text("Old"), "");
         f.line(br#"{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#);
-        assert_eq!(f.topic.text(), "");
+        assert_eq!(f.topic.text("Old"), "");
+        f.line(br#"{"type":"user","message":{"role":"user","content":"<command-message>worklog</command-message>\n<command-name>/worklog</command-name>"}}"#);
+        f.line(br#"{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: /x"}]}}"#);
+        assert_eq!(f.topic.text("Old"), "/worklog");
         f.line(br#"{"type":"user","message":{"role":"user","content":"Fix the login page\nmore"}}"#);
-        assert_eq!(f.topic.text(), "Fix the login page");
+        assert_eq!(f.topic.text("Old"), "Fix the login page");
         f.line(br#"{"type":"ai-title","aiTitle":"Login fix","sessionId":"x"}"#);
-        assert_eq!(f.topic.text(), "Login fix");
+        assert_eq!(f.topic.text("Old"), "Login fix");
         f.line(br#"{"type":"custom-title","customTitle":"Mine","sessionId":"x"}"#);
-        assert_eq!(f.topic.text(), "Mine");
+        assert_eq!(f.topic.text("Old"), "Mine");
     }
 }
