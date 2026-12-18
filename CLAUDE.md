@@ -5,6 +5,12 @@ Herdr's and rewritten on every start). Read them before writing or changing a mo
 
 @mods/AGENTS.md
 
+# Commit and push
+
+Work here goes straight to `main`. When a change is finished and `herdr-app check` passes for every
+changed mod, commit it and push to `main` without asking. Commit only your own changes: other
+sessions often leave uncommitted files in the same tree. The report names the commit and the push.
+
 # Skills
 
 `skills/<name>/SKILL.md` are agent skills (Agent Skills format) for agents running in Herdr, tracked
