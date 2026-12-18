@@ -155,8 +155,13 @@ Keep the user's screen clean: pipe hc JSON to `>/dev/null` or a short `jq` filte
 ## 5. Stop and clean up
 
 ```sh
-hc kill x; hc rm x          # once you have its result
+hc kill x; hc rm x
 ```
+
+- A child that changed a repo (code, specs, commits, pushes, PR threads): keep it open after its
+  report, so the user can read its work in the panel. Close it only when the user asks.
+- A throwaway child or terminal (video encoding, recording, parsing, a one-off script, a
+  screenshot): close it once you have its result.
 
 Only clean up terminals you started (`hc ls` includes the user's other work). Never
 `hc server stop` / `restart`: it affects every terminal.
