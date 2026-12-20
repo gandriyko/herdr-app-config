@@ -305,6 +305,25 @@ export function pasteToAgent(text, cx, before) {
   run("terminal.paste");
 }
 
+// Plain text as Markdown that shows exactly it: punctuation escaped (so no markup, no autolinks), a hard break per
+// line, and the spaces Markdown would drop (at a line's ends, in an empty line) and tabs as entities, so a copy has them.
+const literal = (text) => text.split("\n").map(line => line.replace(/[!-\/:-@[-`{-~]/g, "\\$&")
+  .replace(/^ +| +$/g, s => "&#32;".repeat(s.length)).replace(/\t/g, "&#9;") || "&#32;").join("\\\n");
+
+// A code line as one whole-line text per colour, the other colours' characters blanked: [[color, text], …], the
+// uncoloured one first. A box per span would round each width up to a pixel and drift away from the selection.
+function colorLayers(spans) {
+  const layers = new Map([[null, ""]]);
+  let blank = "";
+  for (const { text, color } of spans) {
+    const gap = text.replace(/[^\t]/g, " "), own = color ?? null;
+    if (!layers.has(own)) layers.set(own, blank);
+    for (const [c, had] of layers) layers.set(c, had + (c === own ? text : gap));
+    blank += gap;
+  }
+  return [...layers];
+}
+
 export class Markdown {
   constructor(host) {
     this.host = host; this.size = host.size ?? 15; this.dir = `data/${host.mod}/images`;
@@ -363,8 +382,8 @@ export class Markdown {
   }
   // A picture of a rendered document: its theme's source; with a link, a click follows it.
   mdPicture(im, t, cx) {
-    const el = this.picture(this.source(im.dark && isDark(t.background) ? im.dark : im.src), im.alt, im.width, t, cx);
-    if (!im.href) return el;
+    const src = this.source(im.dark && isDark(t.background) ? im.dark : im.src), el = this.picture(src, im.alt, im.width, t, cx, im.href);
+    if (!im.href || !src || !this.want(src)) return el; // without a file the words carry the link
     return div().id(`${this.id}-link-${this.linkSeq++}`).max_w_full().cursor_pointer().tooltip(im.href)
       .on_click((_e, cx) => this.openLink(im.href, cx)).child(el);
   }
@@ -392,20 +411,33 @@ export class Markdown {
     if (i >= 0) { this.host.scroll.scroll_to_item(i); cx.notify(); }
   }
   mdText(id, md) {
-    const view = TextView.markdown(id, md).selectable(true).on_link_click((url, cx) => this.openLink(url, cx));
+    const view = this.selectable(id, md).on_link_click((url, cx) => this.openLink(url, cx));
+    return this.host.decorate ? this.host.decorate(view, md) : view;
+  }
+  // Text as it is (a heading's words, code), selectable like the rest. TextView takes the theme's text colour, not its
+  // parent's: set another one on it.
+  plainText(id, text) { return this.selectable(id, literal(text)); }
+  selectable(id, md) {
+    const view = TextView.markdown(id, md).selectable(true);
+    // A selection goes to the clipboard when the mouse is released, as in terminals (the same setting turns it off).
     // Each run of text is its own view: only the one that reported the selection may clear it.
-    if (this.host.selected) view.on_selection_change((s, cx) => {
+    view.on_selection_change((s, cx) => {
+      if (s?.text && settings().copy_on_select !== false) cx.write_to_clipboard(s.text);
+      if (!this.host.selected) return;
       if (s?.text) this.selection = { id, text: s.text };
       else if (this.selection?.id === id) this.selection = null;
       else return;
       this.host.selected(this.selection?.text ?? null, cx);
     });
-    return this.host.decorate ? this.host.decorate(view, md) : view;
+    return view;
   }
-  picture(src, alt, width, t, cx) {
+  // Without a file: its words, selectable; a link is TextView's own, so that selecting them doesn't follow it.
+  picture(src, alt, width, t, cx, href) {
     const file = src ? this.want(src) : false;
     if (file) return image(file).max_w_full().when(Boolean(width), e => e.w(width));
-    return div().text_size(12).text_color(t.dim).child(`[${alt || "image"}${file === null ? " …" : ""}]`);
+    const words = literal(`[${alt || "image"}${file === null ? " …" : ""}]`), id = `${this.id}-alt-${this.linkSeq++}`;
+    return div().max_w_full().text_size(12).child(this.selectable(id, href ? `[${words}](<${href.replace(/[<>\s]/g, encodeURIComponent)}>)` : words)
+      .text_color(t.dim).on_link_click((url, cx) => this.openLink(url, cx)));
   }
   // The blocks of one document, cached by its key and text.
   blocks(doc, text) {
@@ -434,10 +466,10 @@ export class Markdown {
     const children = () => b.blocks.map((c, j) => this.mdBlock(c, j, `${key}.${j}`, id, t, cx, hit));
     let el = b.hr ? div().h(3).my(24).bg(t.border)
       : b.table ? this.mdTable(b, key, id, t, cx)
-      : b.alert ? this.mdAlert(b, t, children())
+      : b.alert ? this.mdAlert(b, `${id}-${key}`, t, children())
       : b.details !== undefined ? this.mdDetails(b, `${this.doc}:${key}`, t, cx, hit, children)
-      : b.h ? this.mdHeading(b, i, t, cx)
-      : b.code !== undefined ? this.mdCode(b, `${this.doc}:${key}`, t, cx)
+      : b.h ? this.mdHeading(b, i, `${id}-${key}`, t, cx)
+      : b.code !== undefined ? this.mdCode(b, `${this.doc}:${key}`, `${id}-${key}`, t, cx)
       : b.parts
       // ponytail: each run of text is its own box, so a long one wraps under the picture rather than around it.
       ? h_flex().flex_wrap().items_center().gap(4).mb(12).when(Boolean(b.center), el => el.justify_center())
@@ -476,12 +508,12 @@ export class Markdown {
           .children(row.map((c, i) => cell(c, r, i))))))));
   }
   // A GitHub alert: a coloured bar and title with an icon over the quoted text.
-  mdAlert(b, t, children) {
+  mdAlert(b, id, t, children) {
     const color = t[`md_${b.alert}`] ?? { note: t.ansi4, tip: t.ansi2, important: t.ansi5, warning: t.ansi3, caution: t.ansi1 }[b.alert];
     return div().mb(16).pl(16).pt(8).border_l(4).border_color(color)
       .child(h_flex().items_center().gap(8).mb(8).text_color(color).font_semibold()
         .child(svg(`mods/${this.host.mod}/md-alert-${b.alert}.svg`).size(16))
-        .child(b.alert[0].toUpperCase() + b.alert.slice(1)))
+        .child(div().child(this.plainText(`${id}-title`, b.alert[0].toUpperCase() + b.alert.slice(1)).text_color(color))))
       .children(children);
   }
   // <details>: collapsed unless `open`, a click on the summary toggles it; a current find hit inside opens it.
@@ -496,30 +528,38 @@ export class Markdown {
   }
   // A heading as github-markdown-css draws it: 2 / 1.5 / 1.25 / 1 / 0.875 / 0.85 em of the body text, semibold,
   // 24 px above and 16 below, h1 and h2 underlined, h6 dimmed. Inline markup shows as plain words.
-  mdHeading(b, i, t, cx) {
-    const size = this.size * [2, 1.5, 1.25, 1, 0.875, 0.85][b.h - 1];
+  mdHeading(b, i, id, t, cx) {
+    const color = b.h === 6 ? t.dim : t.foreground, size = this.size * [2, 1.5, 1.25, 1, 0.875, 0.85][b.h - 1];
     return div().text_size(size).font_semibold().line_height(1.25).mt(i ? 24 : 0).mb(16)
-      .text_color(b.h === 6 ? t.dim : t.foreground)
       .when(b.h <= 2, e => e.pb(size * 0.3).border_b(1).border_color(t.border))
       .child(h_flex().flex_wrap().items_center().gap(8).when(Boolean(b.center), e => e.justify_center())
         .children((b.imgs ?? []).map(im => this.mdPicture(im, t, cx)))
-        .child(mdVisible(b.md.replace(/\s+#+\s*$/, "")).trim()));
+        .child(div().max_w_full().child(this.plainText(id, mdVisible(b.md.replace(/\s+#+\s*$/, "")).trim()).text_color(color))));
   }
   // A fenced code block like GitHub's: a shaded box, the theme's syntax colours (as in View), a copy button.
-  mdCode(b, key, t, cx) {
-    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`, p = codePalette(t, b.lang);
+  // TextView has one colour for all its text, so it lies transparent under the coloured rows: it takes the mouse and
+  // paints the selection. Both must keep the same font, size and line height.
+  mdCode(b, key, id, t, cx) {
+    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`, p = codePalette(t, b.lang), row = Math.round(this.size * 0.85 * 1.45);
     let open = null; // a docstring that runs over lines
     const rows = b.code.split("\n").map(line => {
       const at = open;
       open = nextOpen(line, lang, at);
-      return h_flex().whitespace_nowrap().min_h(this.size * 0.85 * 1.45)
-        .children((lang ? editorHighlight(line, lang, p, path, at) : [{ text: line }])
-          .map(sp => div().when(Boolean(sp.color), e => e.text_color(sp.color)).child(sp.text || " ")));
+      const spans = lang ? editorHighlight(line, lang, p, path, at) : [{ text: line }];
+      // ponytail: a glyph the code font may lack (emoji, CJK) isn't one space wide: such a line is drawn span by span,
+      // and its selection is off by a pixel or so per span.
+      if (!/^[\t -~\u00a0-\u02ff\u0370-\u0482\u048a-\u052f]*$/.test(line)) return h_flex().whitespace_nowrap().h(row)
+        .children(spans.map(sp => div().when(Boolean(sp.color), e => e.text_color(sp.color)).child(sp.text || " ")));
+      return div().relative().whitespace_nowrap().h(row).children(colorLayers(spans).map(([color, text], i) =>
+        div().when(i > 0, e => e.absolute().top(0).left(0)).when(Boolean(color), e => e.text_color(color)).child(text || " ")));
     });
     const copied = this.copied === key;
     return div().relative().mb(16).ml(b.indent ? 24 : 0).rounded(6).bg(t.md_code ?? mixHex(t.foreground, t.background, 0.05))
       .child(div().id(`${this.host.mod}-md-code-${key}`).overflow_x_scrollbar().p(16)
-        .font_family(settings().font_family ?? "JetBrains Mono").text_size(this.size * 0.85).children(rows))
+        .font_family(settings().font_family ?? "JetBrains Mono").text_size(this.size * 0.85).line_height(`${row}px`)
+        .child(div().relative()
+          .child(div().absolute().inset_0().whitespace_nowrap().child(this.plainText(id, b.code).text_color("#00000000")))
+          .children(rows)))
       .child(div().id(`${this.host.mod}-md-copy-${key}`).absolute().top(8).right(8).size(26).flex().items_center().justify_center().rounded(6)
         .cursor_pointer().text_color(copied ? t.ansi2 : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
         .tooltip(copied ? "Copied" : "Copy").on_click((_e, cx) => { cx.write_to_clipboard(b.code); this.copied = key; cx.notify(); })

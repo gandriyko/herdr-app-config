@@ -60,7 +60,7 @@ edits stay). Opening another file in the tab or going back/forward saves first; 
 file open. Closing the tab with unsaved edits opens a "Save changes?" dialog (this mod, kind dialog, the edits
 in its props): Save writes them with the same guard, Don't save or Esc drops them. On app quit there is no
 dialog and unsaved edits are lost. A Markdown file (`.md`, `.markdown`) opens rendered (read-only, text
-selectable, unsaved edits included), except from a hit of the panel's search or a `path:line` link, which open
+selectable and copied on release unless `copy_on_select` is false, unsaved edits included), except from a hit of the panel's search or a `path:line` link, which open
 its text with the line marked and the words tinted (SVG too); the group's View shows its text, Preview goes back.
 A header button wraps long lines in the view and the editor (remembered in localStorage `files-copy.wrap`, off by
 default; in the view ↑/↓ then go by screen rows); without it long lines scroll sideways (the editor shows its own
