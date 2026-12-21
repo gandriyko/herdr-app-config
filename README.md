@@ -31,7 +31,21 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), mods, themes and agent s
    ```
 
 5. Tell agents they run in Herdr: add `scripts/herdr-context` as a `SessionStart` hook
-   ([Skills, Herdr hint](docs/skills.md#herdr-hint)).
+   ([Skills, Herdr hint](docs/skills.md#herdr-hint)). Claude Code: link the script, then add the
+   entry to `hooks` in `~/.claude/settings.json`, beside the hooks already there:
+
+   ```sh
+   mkdir -p ~/.claude/hooks && ln -sfn ~/.config/herdr-app/scripts/herdr-context ~/.claude/hooks/herdr-context
+   ```
+
+   ```json
+   "SessionStart": [
+     { "hooks": [{ "type": "command", "command": "sh ~/.claude/hooks/herdr-context", "timeout": 5 }] }
+   ]
+   ```
+
+   Codex: the same entry in `~/.codex/hooks.json`, with the command
+   `sh ~/.config/herdr-app/scripts/herdr-context`.
 
 6. Optional:
 

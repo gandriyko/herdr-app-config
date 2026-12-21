@@ -20,5 +20,10 @@ start of a session check that every folder in `skills/` is linked into `~/.agent
 exists. If any link is missing (new machine, or a pull that added a skill), run the link loop from
 `README.md`, Install step 4, and tell the user to start a new agent session.
 
+**Mandatory: the Herdr hint hook.** Also check that your agent runs `scripts/herdr-context` as a
+`SessionStart` hook: Codex in `~/.codex/hooks.json`, Claude Code through the link
+`~/.claude/hooks/herdr-context` in `~/.claude/settings.json`. If it is missing, set it up as
+`README.md`, Install step 5 says: keep the other hooks, and tell the user to start a new agent session.
+
 ## Git
 Work on `main`. Commit and push only when asked.

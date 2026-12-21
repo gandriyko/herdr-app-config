@@ -22,3 +22,8 @@ start of a session check that every folder in `skills/` is linked into `~/.claud
 and `~/.agents/skills/` (Codex; not `~/.codex/skills`), and into `~/.hermes/skills/` if `~/.hermes`
 exists. If any link is missing (new machine, or a pull that added a skill), run the link loop from
 README, Install step 4, and tell the user to start a new agent session.
+
+**Mandatory: the Herdr hint hook.** Also check that `~/.claude/hooks/herdr-context` links to
+`scripts/herdr-context` and that `~/.claude/settings.json` has its `SessionStart` entry. If either is
+missing, set it up as README, Install step 5 says: keep the other hooks in `settings.json`, and tell
+the user to start a new agent session.
