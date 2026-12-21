@@ -75,6 +75,26 @@ earlier answer exists, and two panels that show the same remote data must not ea
   reads it (a documented contract, optional) and reloads with the normal TTL, so it shows the new answer
   from the cache without another server call.
 
+## Status colours: five, the same in every mod
+
+A status (a pill, chip, dot, mark or status text) has one of five colours, with one meaning each in every mod,
+whatever the theme. The theme gives only a light or a dark set; it never changes which colour a status gets.
+
+| Colour | Means | Examples |
+| --- | --- | --- |
+| red | a problem, needs you | CI failed, changes requested, open review threads, conflicts, No reviewer, blocked agent |
+| yellow | in progress, or waiting on me | checks running, my review requested, Awaiting review, working agent, Jira in progress |
+| blue | done on its side, waiting for a person to look or approve | PR waiting for approval, finished agent, Jira in QA / review / test |
+| green | fine, approved, finished | checks passed, Approved, Jira done |
+| grey | nothing yet | no checks, Copilot not run, a draft's No reviewer, Jira to do |
+
+- **Take them from `lib/status.js`.** In `render()`, `const t = withStatus(theme())`, then `t.red`, `t.yellow`, `t.blue`,
+  `t.green`, `t.grey`. It also sets `t.blocked`, `t.working`, `t.done` to red, yellow, blue, so code that reads them follows.
+- **Never a theme colour for a status:** not `ansi1`/`ansi2`/`ansi4`, `accent`, or the raw `done` (blue in most themes,
+  so "green" drawn with it is blue; graphite's `ansi4` equals its accent and looked grey-green).
+- Not a status, not these colours: accents, selection, links, labels in their own colour, the draft purple, syntax and
+  diff colours, error messages.
+
 ## Isolation: every mod stands alone
 
 A mod must work when copied alone into another person's `mods/` folder, and must not break when

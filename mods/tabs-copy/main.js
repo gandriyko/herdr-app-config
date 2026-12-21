@@ -1,5 +1,6 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { withStatus } from "./status.js";
 import { spaces, panes, run, openOverlay, closeOverlay, props, theme, window, layout, settings, nextCommand } from "herdr";
 
 function find(node, id) {
@@ -168,7 +169,7 @@ export default class Tabs extends View {
 
 
   render(cx) {
-    const t = theme();
+    const t = withStatus(theme()); // status colours (./status.js)
     if (this.menu) return this.renderMenu(t);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];

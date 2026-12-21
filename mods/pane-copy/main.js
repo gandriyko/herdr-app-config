@@ -7,6 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, layout } from "herdr";
+import { withStatus } from "./status.js";
 
 // Match the first visible tab frame, including the active child of a stack.
 function paneFrame(node) {
@@ -59,7 +60,7 @@ export default class Pane extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = withStatus(theme()); // status colours (./status.js)
     const p = this.me();
     if (!p) return div();
     const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";

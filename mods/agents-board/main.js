@@ -1,6 +1,7 @@
 // Agents as a kanban: Needs you, Working, Done (unseen), Waiting (on another person).
 
 import { View, div, svg, Background, PathBuilder } from "gpui-kit";
+import { withStatus } from "./status.js";
 
 // The working card's left glow: a rect from just inside its 2 px yellow edge to 55% of the width, so the square
 // path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
@@ -475,7 +476,7 @@ export default class Board extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = withStatus(theme()); // status colours (./status.js)
     const now = Date.now();
     // Each host list once.
     const terms = terminals();

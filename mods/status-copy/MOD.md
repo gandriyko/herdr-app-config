@@ -19,6 +19,7 @@ Subscription limits sit on the right before the keep-awake button: for each inst
 
 ## Files
 - shortcut.js: copy of `lib/shortcut.js`, the palette binding as a label.
+- status.js: the status colours (rules in `mods/AGENTS.md`): needs you and errors red, limit warnings yellow, keep-awake on yellow (copy of `lib/status.js`; edit it there and run `scripts/sync-lib`).
 - limits.js: parsing of both helpers' output, per-provider state and the text of the limits block.
 - helpers/: claude-usage.sh, codex-limits.sh (adapted from nozikov/herdr-usage-limits).
 - main.js: the status view, git status reads, limits block and card, keep-awake button, popup and caffeinate control.

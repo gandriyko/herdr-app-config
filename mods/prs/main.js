@@ -1,4 +1,5 @@
 import { View, div, svg } from "gpui-kit";
+import { withStatus } from "./status.js";
 import { v_flex, h_flex, Scrollbar, TextView, Input, Textarea, InputState, TextareaState } from "gpui-base";
 import * as fs from "fs/promises";
 import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, layout, appHome, window } from "herdr";
@@ -526,7 +527,7 @@ export default class Prs extends View {
         .when(Boolean(d && !d.mineApproved), (e) => {
           const own = Boolean(d.me && d.author === d.me);
           return e.child(div().id("approve").h(26).px(10).flex().items_center().rounded(6).border_1().text_size(13)
-            .border_color(own ? t.border : t.done).text_color(own ? t.dim : t.done)
+            .border_color(own ? t.border : t.green).text_color(own ? t.dim : t.green)
             .tooltip(own ? "You can't approve your own pull request" : "Approve this pull request")
             .when(!own, (s) => s.cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => this.approve(cx)))
             .child(this.approving ? "Approving…" : "Approve"));
@@ -583,7 +584,7 @@ export default class Prs extends View {
       .child(mark("b-ci", ciP.color, ciText, ciTip, b.checks ? () => exec("open", [`${pr.url}/checks`]) : null))
       .child(mark("b-ap", apP.color, apP.tip))
       .child(mark("b-cp", cpP.color, cpP.tip))
-      .when(b.conflict, (e) => e.child(mark("b-conflict", mixHex(t.ansi1, t.foreground, 0.6), "Conflicts with the base branch")))
+      .when(b.conflict, (e) => e.child(mark("b-conflict", t.red, "Conflicts with the base branch")))
       .when(b.draft, (e) => e.child(mark("b-draft", t.ansi5, "Draft")))
       .children(this.labelPills(b.labels, t));
   }
@@ -598,7 +599,7 @@ export default class Prs extends View {
   // Copilot's overview, laid out like GitHub's: verdict, summary, open issues with a severity pill (click opens the thread),
   // "What changed" folded, review effort.
   copilotCard(cp, t, cx) {
-    const sev = { high: t.ansi1, medium: t.working, low: t.accent };
+    const sev = { high: t.red, medium: t.yellow, low: t.blue };
     const n = cp.issues.length;
     return v_flex().gap(10).p(12).rounded(8).border_1().border_color(t.border)
       .child(h_flex().gap(8).text_size(12).child(div().font_semibold().child("Copilot")).child(div().text_color(t.dim).child(`commented ${when(cp.at)}`)))
@@ -646,13 +647,15 @@ export default class Prs extends View {
     const current = Boolean(b) && (b === pr.headRefName || b === `pr-${pr.number}-${worktreeSlug(pr.headRefName ?? "")}`);
     // Status pills under the branch (statusPills: CI, Review, Copilot, colour only; the tooltip spells it out).
     // The Review slot always holds one pill, so the order never changes: its name and colour from reviewState
-    // (a pending request is added to a result's tooltip); "" keeps the grey Review.
-    const soft = mixHex(t.ansi1, t.foreground, 0.6);
+    // (a pending request is added to a result's tooltip); No reviewer is grey on a draft. "" (no reviewState yet) keeps
+    // the grey Review.
     const rv = pr.review ?? { state: "", names: [] }, waiting = rv.names.length ? `Waiting for review from ${rv.names.join(", ")}` : "";
-    const REVIEW = { changes: ["Changes requested", t.ansi1], threads: ["Open threads", t.ansi1], approved: ["Approved", t.ansi2],
-      me: ["Review by me", t.working], wait: ["Awaiting review", t.working], none: ["No reviewer", soft] };
+    const REVIEW = { changes: ["Changes requested", t.red], threads: ["Open threads", t.red], approved: ["Approved", t.green],
+      me: ["Review by me", t.yellow], wait: ["Awaiting review", t.yellow], none: ["No reviewer", pr.isDraft ? t.grey : t.red],
+      commented: ["Commented", t.grey] };
     const slot = (p) => p.id !== "ap" || !REVIEW[rv.state] ? p : { ...p, key: REVIEW[rv.state][0], color: REVIEW[rv.state][1],
       tip: rv.state === "none" ? "No person is asked to review and nobody has reviewed yet"
+        : rv.state === "commented" ? "A person commented, nobody approved"
         : rv.state === "me" || rv.state === "wait" ? waiting : [p.tip, waiting].filter(Boolean).join(" · ") };
     const pills = statusPills(t, { ci: pr.ciState, approval: pr.approvalState, needMe: pr.needMe, cp: pr.cpBadge, open: pr.humanOpen })
       .map(slot).map((p) => pill(p.color).id(`${p.id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key));
@@ -687,7 +690,7 @@ export default class Prs extends View {
         .when(pr.isDraft, (e) => e.child(pill(t.ansi5).id(`draft-${pr.number}`).flex_none().tooltip("Draft: not ready for review")
           .child(svg("mods/prs/draft.svg").size(10)).child("draft")))
         // Merge conflicts with the base branch (gh's mergeable; UNKNOWN while GitHub works it out shows nothing).
-        .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(soft).id(`conflict-${pr.number}`).flex_none().tooltip(`Conflicts with ${pr.baseRefName ?? "the base branch"}`)
+        .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(t.red).id(`conflict-${pr.number}`).flex_none().tooltip(`Conflicts with ${pr.baseRefName ?? "the base branch"}`)
           .child(svg("mods/prs/conflict.svg").size(10)).child("conflicts")))
         .children(this.labelPills(pr.labels, t)));
   }
@@ -705,9 +708,9 @@ export default class Prs extends View {
   }
 
   render(cx) {
-    if (this.detailPr) return this.detailView(theme(), cx);
-    if (this.cr) return this.createView(theme(), cx);
-    const t = theme();
+    const t = withStatus(theme()); // status colours (./status.js)
+    if (this.detailPr) return this.detailView(t, cx);
+    if (this.cr) return this.createView(t, cx);
     const q = this.query;
     const shown = !q ? this.prs : this.prs.filter((pr) => [pr.title, pr.body, pr.headRefName, pr.author?.login, `#${pr.number}`].some((s) => (s ?? "").toLowerCase().includes(q)));
     const empty = this.error || (this.loading && !this.prs.length ? "Loading…" : !this.prs.length ? "No open pull requests" : !shown.length ? "No matches" : null);

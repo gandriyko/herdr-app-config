@@ -1,6 +1,7 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, svg, Background, PathBuilder } from "gpui-kit";
+import { withStatus } from "./status.js";
 
 // The working card's left glow: a rect from just inside its 2 px yellow edge to 55% of the width, so the square
 // path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
@@ -545,7 +546,7 @@ export default class Agents extends View {
   }
 
   render(cx) {
-    const t = theme();
+    const t = withStatus(theme()); // status colours (./status.js)
     if (props()?.sortMenu) return this.sortMenu(t);
     if (props()?.filterMenu) return this.filterMenu(t);
     if (props()?.agentMenu) return this.agentMenu(t, props().agentMenu);

@@ -121,20 +121,20 @@ export function copilotTip({ level, open }) {
     : level === "asked" ? "Copilot is reviewing (requested, no answer yet)" : "Copilot not run yet";
 }
 
-// The status pills a PR row shows, always CI, Review, Copilot in that order: { id, key, color, tip }. Colour only:
-// green fine (ansi2: the theme's `done` is blue in most themes), red a problem, yellow in progress or waiting for me, grey nothing yet; Copilot with only Low threads
-// open is the theme's accent. `ci`: ci()'s state, `approval`: approval()'s, `needMe`: my review is requested,
-// `cp`: copilotBadge()'s, `open`: unresolved threads people started (openPrs' humanOpen): Review is red while any is
-// open, even when approved. The mod draws them (a theme `t` with ansi2, ansi1, working, accent, dim).
+// The status pills a PR row shows, always CI, Review, Copilot in that order: { id, key, color, tip }. Colour only, in
+// the status colours (status.js): green fine, red a problem, yellow in progress or waiting for me, blue Copilot with
+// only Low threads open, grey nothing yet. `ci`: ci()'s state, `approval`: approval()'s, `needMe`: my review is
+// requested, `cp`: copilotBadge()'s, `open`: unresolved threads people started (openPrs' humanOpen): Review is red
+// while any is open, even when approved. `t`: withStatus(theme()) (red, yellow, blue, green, grey).
 export function statusPills(t, { ci: state, approval: ap, needMe, cp, open }) {
   const threads = open ? `${open} open review thread${open === 1 ? "" : "s"} from people` : "";
   const apTip = ap === "approved" ? "Approved by a reviewer" : ap === "changes" ? "Changes requested" : needMe ? "Not approved yet · your review is requested" : "Not approved yet";
   return [
-    { id: "ci", key: "CI", color: { ok: t.ansi2, fail: t.ansi1, wait: t.working }[state] ?? t.dim,
+    { id: "ci", key: "CI", color: { ok: t.green, fail: t.red, wait: t.yellow }[state] ?? t.grey,
       tip: { ok: "CI: all checks passed", fail: "CI: a check failed", wait: "CI: checks are running" }[state] ?? "CI: no checks" },
-    { id: "ap", key: "Review", color: ap === "changes" || open ? t.ansi1 : ap === "approved" ? t.ansi2 : needMe ? t.working : t.dim,
+    { id: "ap", key: "Review", color: ap === "changes" || open ? t.red : ap === "approved" ? t.green : needMe ? t.yellow : t.grey,
       tip: [apTip, threads].filter(Boolean).join(" · ") },
-    { id: "cp", key: "Copilot", color: { high: t.ansi1, low: t.accent, ok: t.ansi2, asked: t.working }[cp?.level] ?? t.dim,
+    { id: "cp", key: "Copilot", color: { high: t.red, low: t.blue, ok: t.green, asked: t.yellow }[cp?.level] ?? t.grey,
       tip: copilotTip(cp ?? { level: "", open: 0 }) },
   ];
 }
@@ -151,8 +151,9 @@ export function approval(pr) {
 
 // The people side of a PR's review, as the prs rows and the agents' PR chips show it: { state, names }.
 // state: "changes" (a person requested changes), "threads" (a thread a person other than the author started is open),
-// "approved", "me" / "wait" (a request to me / only to others is pending), "none" (nobody asked, nobody but the
-// author reviewed, not a draft), else "". names: the pending requests (not Copilot), a team as "a team".
+// "approved", "me" / "wait" (a request to me / only to others is pending), "commented" (a person other than the author
+// only commented), "none" (nobody asked, nobody but the author reviewed; a draft too, the mod decides how to show it).
+// names: the pending requests (not Copilot), a team as "a team".
 // `pr`: an openPrs PR (reviews, reviewRequests, needMe, humanOpen, isDraft, author).
 // ponytail: the list query reads only Bot/User logins, so a team request comes as {}.
 export function reviewState(pr) {
@@ -160,7 +161,7 @@ export function reviewState(pr) {
   const ap = approval(pr), wait = names.length ? (pr.needMe ? "me" : "wait") : "";
   const answered = (pr.reviews ?? []).some((r) => !isCopilot(r.author) && r.author?.login && r.author.login !== pr.author?.login);
   const state = ap === "changes" ? "changes" : pr.humanOpen ? "threads" : ap === "approved" ? "approved"
-    : wait || (answered || pr.isDraft ? "" : "none");
+    : wait || (answered ? "commented" : "none");
   return { state, names };
 }
 

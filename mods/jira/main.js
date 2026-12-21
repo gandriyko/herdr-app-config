@@ -1,4 +1,5 @@
 import { View, div, svg, image } from "gpui-kit";
+import { withStatus } from "./status.js"; // status colours
 import * as fs from "fs/promises";
 import { v_flex, h_flex, Scrollbar, Input, InputState } from "gpui-base";
 import { exec, theme, shared, setShared, spaces, panes, agents, focused, run, knownAgents, openOverlay, appHome, notify, window } from "herdr";
@@ -37,11 +38,6 @@ const sortOf = (s) => (s.sort === "updated" || s.sort === "created" ? s.sort : "
 // The created date as "today" / "5d ago".
 const daysAgo = (text) => { const d = Math.floor((Date.now() - timeOf(text)) / 86400000); return d < 1 ? "today" : `${d}d ago`; };
 
-// Blend two #rrggbb colours (w = share of a); anything else comes back as a. For the conflicts pill's softened red.
-function mixHex(a, b, w) {
-  const p = (c) => /^#[0-9a-f]{6}/i.test(c) ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null, x = p(a), y = p(b);
-  return x && y ? "#" + x.map((v, i) => Math.round(v * w + y[i] * (1 - w)).toString(16).padStart(2, "0")).join("") : a;
-}
 const basic = (email, token) => "Basic " + Buffer.from(`${email}:${token}`).toString("base64");
 
 // The saved email and auth header, or null.
@@ -712,7 +708,7 @@ export default class Jira extends View {
       .child(div().flex_1().min_w(0).truncate().text_color(color).child(label))
       .when(count !== null, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(String(count))));
     const title = (text) => div().px(8).pt(6).pb(2).text_size(11).font_semibold().text_color(t.dim).child(text);
-    const catColor = (cat) => cat === "indeterminate" ? t.working : cat === "done" ? t.done : t.foreground;
+    const catColor = (cat) => cat === "indeterminate" ? t.yellow : cat === "done" ? t.green : t.foreground;
     const s = this.settings(), sort = sortOf(s), backlogOn = s.backlog !== false;
     const set = (patch) => setShared(SETTINGS, { ...this.settings(), ...patch });
     return v_flex().id("filter-menu").absolute().top(82).right(8).w(230).max_h(360).overflow_y_scroll().p(4).gap(1)
@@ -753,14 +749,15 @@ export default class Jira extends View {
   // `section` keeps ids unique: an issue of mine can also sit in the backlog.
   issueRow(issue, t, section) {
     const f = issue.fields, cat = f.status?.statusCategory?.key;
-    const color = cat === "indeterminate" ? t.working : cat === "done" ? t.done : t.muted;
+    // Status colours (status.js): in progress yellow, QA / review / test blue (waiting for someone else), done green, to do grey.
+    const color = cat === "indeterminate" ? (/qa|review|test/i.test(f.status?.name ?? "") ? t.blue : t.yellow) : cat === "done" ? t.green : t.grey;
     const hotfix = (f.labels ?? []).some((l) => l.toLowerCase() === "hotfix");
     const prs = this.prIndex.get(issue.key) ?? [], open = prs.length > 0 && this.prOpen.has(issue.key);
     // The PR icon's color: red when a PR has failed CI, conflicts, requested changes or a person's open review thread; yellow while CI runs; green when
     // every PR is approved with CI passed; else dim.
-    const prColor = prs.some((p) => p.ci === "fail" || p.mergeable === "CONFLICTING" || p.approval === "changes" || p.humanOpen > 0) ? t.ansi1
-      : prs.some((p) => p.ci === "wait") ? t.working
-      : prs.every((p) => p.approval === "approved" && p.ci !== "fail") ? t.ansi2 : t.dim; // green: ansi2 (`done` is blue in most themes)
+    const prColor = prs.some((p) => p.ci === "fail" || p.mergeable === "CONFLICTING" || p.approval === "changes" || p.humanOpen > 0) ? t.red
+      : prs.some((p) => p.ci === "wait") ? t.yellow
+      : prs.every((p) => p.approval === "approved" && p.ci !== "fail") ? t.green : t.dim;
     // Two parts side by side in one group: the issue (hover, click, menu, tooltip) and its PR lines below it (shown by
     // the PR icon), each with its own hover, so pointing at a PR doesn't light up the issue. The group carries the
     // highlights and the hotfix bar.
@@ -823,8 +820,8 @@ export default class Jira extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.openPr(pr); })
       .child(h_flex().flex_none().gap(3).children(pills.map((p) => pill(p.color).id(`${p.id}-${id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key))))
-      // Conflicts: the same pill as prs shows, in the softened red.
-      .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(mixHex(t.ansi1, t.foreground, 0.6)).flex_none()
+      // Conflicts: the same pill as prs shows, in the status red.
+      .when(pr.mergeable === "CONFLICTING", (e) => e.child(pill(t.red).flex_none()
         .child(svg("mods/jira/conflict.svg").size(10)).child("conflicts")))
       .when(Boolean(pr.isDraft), (e) => e.child(icon("draft", t.ansi5)))
       .child(div().flex_none().max_w(140).truncate().text_color(t.muted).child(repos && repo ? `${repo} #${pr.number}` : `#${pr.number}`))
@@ -845,7 +842,7 @@ export default class Jira extends View {
   // The panel goes: a running recording stops.
 
   render(cx) {
-    const t = theme(), q = this.query, form = this.setup || this.editing;
+    const t = withStatus(theme()), q = this.query, form = this.setup || this.editing;
     const picked = this.statuses, filtered = this.current || picked.size > 0;
     const byStatus = (issue) => !picked.size || picked.has(issue.fields.status?.name ?? "");
     const match = (issue) => byStatus(issue) && (!q || issue.key.toLowerCase().includes(q) || (issue.fields.summary ?? "").toLowerCase().includes(q));

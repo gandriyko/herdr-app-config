@@ -6,18 +6,17 @@
 import { approval, copilotBadge, isCopilot, openPrs, reviewState } from "./pr-badges.js";
 
 // The people side of the review (reviewState) as a small icon after the PR number, `<name>.svg` in the mod's own
-// folder; changes requested and open threads have none (the chip is red), nor has "".
+// folder; changes requested and open threads have none (the chip is red), nor has "commented" or a draft's "none".
 export const REVIEW_ICON = { approved: "circle-check", me: "clock", wait: "clock", none: "circle-dashed" };
 const REVIEW_WORD = { changes: "changes requested", threads: "open review threads", approved: "approved", me: "your review is requested",
-  wait: "waiting for review", none: "no reviewer asked" };
+  wait: "waiting for review", none: "no reviewer asked", commented: "commented, not approved" };
 
 // A PR pill's state, one colour each (prStateColor): "fail" red: checks fail, changes requested, a person's review
 // thread is unresolved, Copilot left open
 // High/Medium threads or a conflict; "pending" yellow: checks run or Copilot hasn't reviewed yet; "review" blue: all
 // good, only a human approval is missing; "ready" green: approved too; "none" grey: no checks, or a draft.
-// Blue is the theme's `done` (blue in every bundled theme; ansi4 equals the accent or `done` in several, so it read as
-// the Jira chip or as ready); green is ansi2.
-export const prStateColor = (t, s) => ({ fail: t.blocked, pending: t.working, review: t.done, ready: t.ansi2 }[s] ?? t.muted);
+// The status colours (status.js): `t` is withStatus(theme()).
+export const prStateColor = (t, s) => ({ fail: t.red, pending: t.yellow, review: t.blue, ready: t.green }[s] ?? t.grey);
 
 // A PR pill's tooltip: the state and what makes it so.
 export const prTip = (pr) => `PR #${pr.n}${REVIEW_WORD[pr.rv] ? ` · ${REVIEW_WORD[pr.rv]}` : ""} · ${{
@@ -261,7 +260,7 @@ export async function refreshPrs(st, places, exec, alive) {
         const by = (pr.reviews ?? []).filter((v) => v.state === "APPROVED" && !isCopilot(v.author)).map((v) => v.author?.login).filter(Boolean);
         const s = c === "fail" || ch || cp || cf ? "fail" : dr || c === "none" ? "none" : c === "pending" || !(cpLevel === "ok" || cpLevel === "low") ? "pending"
           : ap === "approved" ? "ready" : "review";
-        prs[pr.headRefName] = { n: pr.number, c, s, ch, cp, cf, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "", rv: reviewState(pr).state };
+        prs[pr.headRefName] = { n: pr.number, c, s, ch, cp, cf, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "", rv: dr && reviewState(pr).state === "none" ? "" : reviewState(pr).state };
       }
       r.prs = prs;
       // From when gh started, with slack so the 30 s tick lands on the mark; a PR on a candidate branch is checked every 60 s, none every 5 min.

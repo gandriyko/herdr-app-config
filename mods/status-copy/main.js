@@ -1,5 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, HoverCard } from "gpui-base";
+import { withStatus } from "./status.js";
 import { spaces, panes, agents, theme, run, window, keys, exec, shared, setShared, openOverlay, closeOverlay, props, watchFolder, appHome } from "herdr";
 
 import { formatShortcut } from "./shortcut.js";
@@ -13,7 +14,7 @@ const PROVIDERS = {
   codex: { name: "Codex", icon: "codex.svg", helper: "codex-limits.sh", parse: parseCodex },
 };
 const LIMITS_EVERY = 5 * 60000, LIMITS_MISSING_EVERY = 60 * 60000, LIMITS_COOLDOWN = 30000;
-const LIMIT_COLORS = (t) => ({ blocked: t.blocked, ansi3: t.ansi3, muted: t.accent }); // bar fill; "muted" text stays foreground
+const LIMIT_COLORS = (t) => ({ blocked: t.red, ansi3: t.yellow, muted: t.accent }); // bar fill in status colours (status.js); "muted" text stays foreground
 
 // Keep the computer awake; the display may still sleep. macOS: `caffeinate -ims` (no idle, disk or on-power sleep);
 // Linux: `systemd-inhibit --what=idle:sleep` around a `sleep`. Neither found (no systemd, Windows): no button.
@@ -242,7 +243,7 @@ export default class WorkspaceStatus extends View {
 
   // The popup: pick how long to stay awake. Writes the shared choice; the bar acts on it.
   menuView() {
-    const t = theme(), c = awakeChoice();
+    const t = withStatus(theme()), c = awakeChoice();
     const item = (id, text, choice, current) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => { setShared(AWAKE, choice()); closeOverlay(this.menu); })
       .child(div().size(14).flex_none().child(current ? svg("mods/status-copy/icons/check.svg").size(14).text_color(t.accent) : ""))
@@ -336,7 +337,7 @@ export default class WorkspaceStatus extends View {
 
   render() {
     if (this.menu) return this.menuView();
-    const t = theme();
+    const t = withStatus(theme()); // status colours (./status.js)
     const space = spaces().find(s => s.active);
     const list = agents();
     const needs = list.filter(a => a.status === "blocked").length;

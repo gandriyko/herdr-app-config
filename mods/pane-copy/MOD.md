@@ -17,6 +17,7 @@ The change from the stock mod: no working mark (the stock one is a spinning ring
 
 ## Files
 - main.js: the whole view.
+- status.js: the status colours of the Needs you and done marks (rules in `mods/AGENTS.md`; copy of `lib/status.js`; edit it there and run `scripts/sync-lib`).
 - mod.json: title "Pane header", cloned_from pane 0.1.21.
 - close.svg, split-*.svg, zoom.svg, unzoom.svg: icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings.

@@ -17,6 +17,7 @@ The command palette gets "Add machine" (opens `machine-add`), since `my-layout` 
 
 ## Files
 - main.js: the whole view (tabs, hidden-tab counts and their popup, panel buttons, per-space panel memory, key command listener via nextCommand).
+- status.js: the status colours of the tab dots (working yellow, needs you red, done blue; rules in `mods/AGENTS.md`; copy of `lib/status.js`; edit it there and run `scripts/sync-lib`).
 - mod.json: title "Tabs", cloned_from tabs 0.1.14.
 - close.svg, panel-*.svg, win-*.svg: icons (close, panel button icons, Windows window buttons).
 - gpui-kit.d.ts, jsconfig.json: editor typings.
