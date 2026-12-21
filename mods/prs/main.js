@@ -45,6 +45,16 @@ function shownIn(node) {
 
 // CI, approval and Copilot badges: ./pr-badges.js (copy of lib/pr-badges.js, shared with jira).
 
+// People asked to review (not Copilot): { state: "wait", names } while a request is pending, "none" when nobody is
+// asked and no person other than the author reviewed, else "" (people answered: the Review pill says how).
+// ponytail: the list query reads only Bot/User logins, so a team request comes as {} and shows as "a team".
+function peopleReview(pr, reviews, asked) {
+  const names = (asked ?? []).filter((x) => !isCopilot(x)).map((x) => x.login ?? "a team");
+  if (names.length) return { state: "wait", names };
+  const answered = (reviews ?? []).some((r) => !isCopilot(r.author) && r.author?.login && r.author.login !== pr.author?.login);
+  return { state: answered ? "" : "none", names };
+}
+
 // `all`: every open PR of the repo; else mine, then those waiting for my review. One call either way: openPrs
 // (pr-badges.js), the same cached query the jira mod sends, filtered here.
 // `ttl`: STALE to show what gh has cached (no wait) before a fresh call.
@@ -219,7 +229,7 @@ export default class Prs extends View {
       hotfix: (labels ?? []).some((l) => /hotfix/i.test(l.name ?? "")),
       labels: (labels ?? []).map(({ name, color }) => ({ name, color })),
       ciState: ci(statusCheckRollup), approvalState: approval({ reviews, reviewDecision: pr.reviewDecision }), body: (body ?? "").slice(0, 500),
-      cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls),
+      cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls), people: peopleReview(pr, reviews, reviewRequests),
       repo: { cwd: r.cwd, on: r.on } })), error: null } };
   }
 
@@ -675,6 +685,12 @@ export default class Prs extends View {
         .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))))
       .child(h_flex().gap(3).flex_wrap().items_center()
         .children(pills)
+        // People asked to review (peopleReview): yellow while a request waits, red when nobody is asked (not on a
+        // draft: its pill already says it isn't ready for review).
+        .when(pr.people?.state === "wait", (e) => e.child(pill(t.working).id(`people-${pr.number}`).flex_none()
+          .tooltip(`Waiting for review from ${pr.people.names.join(", ")}`).child("awaiting review")))
+        .when(pr.people?.state === "none" && !pr.isDraft, (e) => e.child(pill(soft).id(`people-${pr.number}`).flex_none()
+          .tooltip("No person is asked to review and nobody has reviewed yet").child("no reviewer")))
         // Draft: a purple pill (theme's ansi5, a colour no other mark here uses).
         .when(pr.isDraft, (e) => e.child(pill(t.ansi5).id(`draft-${pr.number}`).flex_none().tooltip("Draft: not ready for review")
           .child(svg("mods/prs/draft.svg").size(10)).child("draft")))
