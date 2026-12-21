@@ -1,6 +1,6 @@
 ---
 name: agent-hc
-description: How to drive Herdr from inside it — start an agent or program with hc, send it a task or message, wait for it, read its answer, stop it, and change what the user sees (spaces, tabs, panes) with herdr-app. Use inside Herdr (when $HC_TERMINAL_ID is set) whenever you start, talk to, wait on or read another agent or terminal, or open, split, focus or close a space, tab or pane. worktree-setup and agent-orchestration build on it.
+description: How to drive Herdr from inside it — start an agent or program with hc, send it a task or message, wait for it, read its answer, stop it, and change what the user sees (spaces, tabs, panes) with herdr-app. Use inside Herdr (when $HC_TERMINAL_ID is set) whenever you start, talk to, wait on or read another agent or terminal, or open, split, focus or close a space, tab or pane. A user's request to start an agent or sub-agent ("субагент", "in a separate agent") means an hc child here, never the agent's own built-in in-process sub-agent, which Herdr's panel cannot show. worktree-setup and agent-orchestration build on it.
 ---
 
 # Drive Herdr: agents with hc, the window with herdr-app
