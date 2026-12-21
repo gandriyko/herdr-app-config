@@ -13,7 +13,7 @@ import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
-import { RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
+import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 
 const ICONS = "mods/agents-board/";
 const SEND_TIMEOUT = 3000; // ms a reply `hc send` may wait for the agent's input line to clear (a normal send takes < 1 s)
@@ -804,7 +804,9 @@ export default class Board extends View {
       return linkPill(`pr-${r.a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
-        .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none())); // CI pending: the yellow colour says it, no icon
+        .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none())) // CI pending: the yellow colour says it, no icon
+        // Who reviews (REVIEW_ICON): approved ✓, a request waiting, nobody asked.
+        .when(Boolean(REVIEW_ICON[pr.rv]), (el) => el.child(svg(`${ICONS}${REVIEW_ICON[pr.rv]}.svg`).size(10).flex_none()));
     };
 
     const timeText = (r) => {

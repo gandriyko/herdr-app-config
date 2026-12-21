@@ -3,7 +3,7 @@ import { v_flex, h_flex, Scrollbar, TextView, Input, Textarea, InputState, Texta
 import * as fs from "fs/promises";
 import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, layout, appHome, window } from "herdr";
 import { ensureModels, modelFor, settingsFor, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
-import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, statusPills, approval, copilotOverview, repoOfUrl } from "./pr-badges.js";
+import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, statusPills, approval, reviewState, copilotOverview, repoOfUrl } from "./pr-badges.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
 import { pill } from "./pill.js";
 
@@ -44,16 +44,6 @@ function shownIn(node) {
 }
 
 // CI, approval and Copilot badges: ./pr-badges.js (copy of lib/pr-badges.js, shared with jira).
-
-// People asked to review (not Copilot): { state: "wait", names } while a request is pending, "none" when nobody is
-// asked and no person other than the author reviewed, else "" (people answered: the Review pill says how).
-// ponytail: the list query reads only Bot/User logins, so a team request comes as {} and shows as "a team".
-function peopleReview(pr, reviews, asked) {
-  const names = (asked ?? []).filter((x) => !isCopilot(x)).map((x) => x.login ?? "a team");
-  if (names.length) return { state: "wait", names };
-  const answered = (reviews ?? []).some((r) => !isCopilot(r.author) && r.author?.login && r.author.login !== pr.author?.login);
-  return { state: answered ? "" : "none", names };
-}
 
 // `all`: every open PR of the repo; else mine, then those waiting for my review. One call either way: openPrs
 // (pr-badges.js), the same cached query the jira mod sends, filtered here.
@@ -229,7 +219,7 @@ export default class Prs extends View {
       hotfix: (labels ?? []).some((l) => /hotfix/i.test(l.name ?? "")),
       labels: (labels ?? []).map(({ name, color }) => ({ name, color })),
       ciState: ci(statusCheckRollup), approvalState: approval({ reviews, reviewDecision: pr.reviewDecision }), body: (body ?? "").slice(0, 500),
-      cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls), people: peopleReview(pr, reviews, reviewRequests),
+      cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls), review: reviewState({ ...pr, reviews, reviewRequests }),
       repo: { cwd: r.cwd, on: r.on } })), error: null } };
   }
 
@@ -655,16 +645,15 @@ export default class Prs extends View {
     const b = this.branch;
     const current = Boolean(b) && (b === pr.headRefName || b === `pr-${pr.number}-${worktreeSlug(pr.headRefName ?? "")}`);
     // Status pills under the branch (statusPills: CI, Review, Copilot, colour only; the tooltip spells it out).
-    // The Review slot always holds one pill, so the order never changes: a result (red Changes requested, red Open
-    // threads from people, green Approved; a pending request is added to its tooltip), else who is asked (peopleReview):
-    // Review by me / Awaiting review (yellow), No reviewer (red, not on a draft), else the grey Review.
+    // The Review slot always holds one pill, so the order never changes: its name and colour from reviewState
+    // (a pending request is added to a result's tooltip); "" keeps the grey Review.
     const soft = mixHex(t.ansi1, t.foreground, 0.6);
-    const people = pr.people ?? { state: "", names: [] }, waiting = people.state === "wait" ? `Waiting for review from ${people.names.join(", ")}` : "";
-    const slot = (p) => p.id !== "ap" ? p
-      : pr.approvalState || pr.humanOpen ? { ...p, key: pr.approvalState === "changes" ? "Changes requested" : pr.humanOpen ? "Open threads" : "Approved", tip: [p.tip, waiting].filter(Boolean).join(" · ") }
-      : waiting ? { ...p, key: pr.needMe ? "Review by me" : "Awaiting review", color: t.working, tip: waiting }
-      : people.state === "none" && !pr.isDraft ? { ...p, key: "No reviewer", color: soft, tip: "No person is asked to review and nobody has reviewed yet" }
-      : p;
+    const rv = pr.review ?? { state: "", names: [] }, waiting = rv.names.length ? `Waiting for review from ${rv.names.join(", ")}` : "";
+    const REVIEW = { changes: ["Changes requested", t.ansi1], threads: ["Open threads", t.ansi1], approved: ["Approved", t.done],
+      me: ["Review by me", t.working], wait: ["Awaiting review", t.working], none: ["No reviewer", soft] };
+    const slot = (p) => p.id !== "ap" || !REVIEW[rv.state] ? p : { ...p, key: REVIEW[rv.state][0], color: REVIEW[rv.state][1],
+      tip: rv.state === "none" ? "No person is asked to review and nobody has reviewed yet"
+        : rv.state === "me" || rv.state === "wait" ? waiting : [p.tip, waiting].filter(Boolean).join(" · ") };
     const pills = statusPills(t, { ci: pr.ciState, approval: pr.approvalState, needMe: pr.needMe, cp: pr.cpBadge, open: pr.humanOpen })
       .map(slot).map((p) => pill(p.color).id(`${p.id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key));
     return v_flex().id(`pr-${pr.number}`).flex_none().px(8).py(4).gap(2).rounded(5).cursor_pointer()

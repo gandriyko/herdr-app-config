@@ -12,7 +12,7 @@ import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
-import { RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
+import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
 function find(node, id) {
@@ -769,7 +769,9 @@ export default class Agents extends View {
       return chip(`pr-${a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
-        .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none())); // CI pending: the yellow colour says it, no icon
+        .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none())) // CI pending: the yellow colour says it, no icon
+        // Who reviews (REVIEW_ICON): approved ✓, a request waiting, nobody asked.
+        .when(Boolean(REVIEW_ICON[pr.rv]), (el) => el.child(svg(`mods/agents-copy/${REVIEW_ICON[pr.rv]}.svg`).size(10).flex_none()));
     };
     // The branch's Jira key; a click opens the issue in the browser.
     // With the issue's status from the jira mod (jiraStatus): "DA-1 · In Progress" in the status colour.

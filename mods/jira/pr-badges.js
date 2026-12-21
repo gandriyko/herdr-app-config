@@ -149,6 +149,21 @@ export function approval(pr) {
     : pr.reviewDecision === "APPROVED" || states.includes("APPROVED") ? "approved" : "";
 }
 
+// The people side of a PR's review, as the prs rows and the agents' PR chips show it: { state, names }.
+// state: "changes" (a person requested changes), "threads" (a thread a person other than the author started is open),
+// "approved", "me" / "wait" (a request to me / only to others is pending), "none" (nobody asked, nobody but the
+// author reviewed, not a draft), else "". names: the pending requests (not Copilot), a team as "a team".
+// `pr`: an openPrs PR (reviews, reviewRequests, needMe, humanOpen, isDraft, author).
+// ponytail: the list query reads only Bot/User logins, so a team request comes as {}.
+export function reviewState(pr) {
+  const names = (pr.reviewRequests ?? []).filter((x) => !isCopilot(x)).map((x) => x.login ?? "a team");
+  const ap = approval(pr), wait = names.length ? (pr.needMe ? "me" : "wait") : "";
+  const answered = (pr.reviews ?? []).some((r) => !isCopilot(r.author) && r.author?.login && r.author.login !== pr.author?.login);
+  const state = ap === "changes" ? "changes" : pr.humanOpen ? "threads" : ap === "approved" ? "approved"
+    : wait || (answered || pr.isDraft ? "" : "none");
+  return { state, names };
+}
+
 // Copilot's overview review (<!-- ccr-overview-v2 -->): verdict, summary, issues { severity, title, url, note },
 // "What changed" (markdown) and the review effort. Null for any other text (an older overview stays a plain comment).
 // ponytail: parsed from Copilot's markdown; a new layout falls back to the plain comment.
