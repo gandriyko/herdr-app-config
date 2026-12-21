@@ -36,6 +36,18 @@ when one of them is absent.
 | [wb-ai](wb-ai/MOD.md) | AI model registry and per-project settings window used to generate commit messages, reviews and MR descriptions. |
 | [wb-diff](wb-diff/MOD.md) | Diff viewer (side by side or unified) with syntax highlighting that scrolls through all changed files in one tab, with ⌘F find. |
 
+## Skills
+
+Agent skills live in [`skills/`](../skills) at the repo root, not here. They are not mods: an agent running
+in Herdr reads them through links in `~/.claude/skills` and `~/.agents/skills` (see [docs/skills.md](../docs/skills.md)).
+
+| Skill | What it does |
+| --- | --- |
+| [agent-hc](../skills/agent-hc/SKILL.md) | How an agent drives Herdr: starts agents and programs with `hc` (a user's sub-agent is an `hc` child), sends tasks, waits, reads answers, stops them; spaces, tabs and panes with `herdr-app`. |
+| [task-split](../skills/task-split/SKILL.md) | Splits a task or PR into parts for parallel agents and agrees the split with the user. |
+| [worktree-setup](../skills/worktree-setup/SKILL.md) | Creates a git worktree per agreed part and starts a child agent in each. |
+| [agent-orchestration](../skills/agent-orchestration/SKILL.md) | Leads the running child agents: routes their questions, waits for reports, verifies results. |
+
 ## Shared keys (contracts)
 
 Keys are not prefixed with a mod name on purpose and must not be renamed. Each is optional where read.
