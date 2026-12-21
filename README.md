@@ -30,7 +30,36 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), mods, themes and agent s
    done
    ```
 
-5. Optional:
+5. Tell Claude Code to start sub-agents through `hc`. Its built-in `Agent` tool runs them in-process,
+   and the Herdr panel cannot show them. Add this section to `~/.claude/CLAUDE.md`:
+
+   ```markdown
+   ## Herdr child agents must show under my tab
+
+   Inside Herdr (`$HC_TERMINAL_ID` set), when I ask for an agent or sub-agent («запусти агента»,
+   «субагента», «в окремому агенті», "subagent"), start it with `hc run` (the `agent-hc` skill), never
+   the built-in `Agent` tool. Its in-process sub-agents are invisible to Herdr: no card in the panel,
+   no screen to read (2026-12-21: «запусти субагента» in dokka-backend ran `general-purpose` in the
+   background, and the panel showed nothing). The `Agent` tool stays only for searches and reviews I
+   didn't ask to see as an agent.
+
+   Every child started with `hc run` must appear nested under my tab in the Herdr agents panel.
+   `$HC_TERMINAL_ID` goes stale after a context compaction or resume (2026-12-17: it held a dead
+   `t1g1`, the child got `parent: null`, ran hidden, and reported to nowhere). `hc` can't reparent
+   a running terminal.
+
+   1. Before `hc run`, check `hc get "$HC_TERMINAL_ID"`. On `not_found`, take my live address from
+      `hc ls`: the `claude-code` terminal with my `cwd` and status `working`.
+   2. Always pass `--parent <my address>`, and use the same address in the task's `hc send` report line.
+   3. Right after launch, check `hc get <child> --json | jq .parent`. If it's not my address, kill the
+      child and restart it before it changes files.
+   4. A finished child that changed a repo (code, specs, commits, pushes, PR threads) stays open: no
+      `hc kill` / `hc rm` after its report, so I can read its work in the panel; close it only when I
+      ask. A throwaway child or terminal (video encoding, recording, parsing, a one-off script, a
+      screenshot) I close myself once I have its result. This overrides the `agent-hc` clean-up step.
+   ```
+
+6. Optional:
 
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 
