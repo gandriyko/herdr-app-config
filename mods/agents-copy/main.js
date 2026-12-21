@@ -12,7 +12,6 @@ import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
-import { ticksIcon } from "./ticks.js";
 import { RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
@@ -537,13 +536,12 @@ export default class Agents extends View {
   // compact: a ! for blocked where a header already says "Needs you".
   status(t, a, compact = false) {
     const color = statusColor(t, a.status);
-    if (a.status === "working") return svg(ticksIcon("mods/agents-copy/", a.since)).size(12).mx(1).flex_none().text_color(t.working);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "waiting") return div().size(14).flex_none().rounded(7).bg(SAND).text_color(t.background).flex().items_center().justify_center().tooltip(waitOf(a).label).child(svg(`mods/agents-copy/${waitOf(a).icon}.svg`).size(9));
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
-    // Idle: a ring; done: a dot.
+    // Idle: a ring; working, done: a dot in the status colour (no icon: the colour says it).
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
-    return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+    return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" || a.status === "working" ? color : t.dim + "00");
   }
 
   render(cx) {
