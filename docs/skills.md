@@ -29,15 +29,21 @@ and agents, terminals and the window go through `agent-hc`. Outside Herdr it pri
 rules stay in the skills; the hook only points at them, so there is nothing to keep in step.
 `SessionStart` also runs after a compaction or resume, so the hint comes back then too.
 
-Claude Code, in `~/.claude/settings.json` (Codex: the same entry in `~/.codex/hooks.json`):
+Claude Code: link the script into its hooks folder, then add the entry to `~/.claude/settings.json`:
+
+```sh
+mkdir -p ~/.claude/hooks && ln -sfn ~/.config/herdr-app/scripts/herdr-context ~/.claude/hooks/herdr-context
+```
 
 ```json
 "hooks": {
   "SessionStart": [
-    { "hooks": [{ "type": "command", "command": "sh ~/.config/herdr-app/scripts/herdr-context", "timeout": 5 }] }
+    { "hooks": [{ "type": "command", "command": "sh ~/.claude/hooks/herdr-context", "timeout": 5 }] }
   ]
 }
 ```
+
+Codex: the same entry in `~/.codex/hooks.json`, with the command `sh ~/.config/herdr-app/scripts/herdr-context`.
 
 Check: start a new agent in Herdr and ask it where it runs.
 
