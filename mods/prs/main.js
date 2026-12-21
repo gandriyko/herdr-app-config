@@ -649,7 +649,7 @@ export default class Prs extends View {
     // (a pending request is added to a result's tooltip); "" keeps the grey Review.
     const soft = mixHex(t.ansi1, t.foreground, 0.6);
     const rv = pr.review ?? { state: "", names: [] }, waiting = rv.names.length ? `Waiting for review from ${rv.names.join(", ")}` : "";
-    const REVIEW = { changes: ["Changes requested", t.ansi1], threads: ["Open threads", t.ansi1], approved: ["Approved", t.done],
+    const REVIEW = { changes: ["Changes requested", t.ansi1], threads: ["Open threads", t.ansi1], approved: ["Approved", t.ansi2],
       me: ["Review by me", t.working], wait: ["Awaiting review", t.working], none: ["No reviewer", soft] };
     const slot = (p) => p.id !== "ap" || !REVIEW[rv.state] ? p : { ...p, key: REVIEW[rv.state][0], color: REVIEW[rv.state][1],
       tip: rv.state === "none" ? "No person is asked to review and nobody has reviewed yet"

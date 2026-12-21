@@ -760,7 +760,7 @@ export default class Jira extends View {
     // every PR is approved with CI passed; else dim.
     const prColor = prs.some((p) => p.ci === "fail" || p.mergeable === "CONFLICTING" || p.approval === "changes" || p.humanOpen > 0) ? t.ansi1
       : prs.some((p) => p.ci === "wait") ? t.working
-      : prs.every((p) => p.approval === "approved" && p.ci !== "fail") ? t.done : t.dim;
+      : prs.every((p) => p.approval === "approved" && p.ci !== "fail") ? t.ansi2 : t.dim; // green: ansi2 (`done` is blue in most themes)
     // Two parts side by side in one group: the issue (hover, click, menu, tooltip) and its PR lines below it (shown by
     // the PR icon), each with its own hover, so pointing at a PR doesn't light up the issue. The group carries the
     // highlights and the hotfix bar.
