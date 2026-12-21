@@ -59,7 +59,10 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), mods, themes and agent s
       screenshot) I close myself once I have its result. This overrides the `agent-hc` clean-up step.
    ```
 
-6. Optional:
+6. Tell agents they run in Herdr: add `scripts/herdr-context` as a `SessionStart` hook
+   ([Skills, Herdr hint](docs/skills.md#herdr-hint)).
+
+7. Optional:
 
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 

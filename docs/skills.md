@@ -20,6 +20,29 @@ symlink, not a copy, so `git pull` here updates the skill too.
 - Remove: `rm ~/.claude/skills/<name> ~/.agents/skills/<name>` (deletes the links only).
 - Only for one project: link it into `<project>/.claude/skills/` or `<project>/.agents/skills/` instead.
 
+## Herdr hint
+
+A new agent does not know it runs in Herdr, so it never loads `agent-hc` and starts its built-in
+sub-agent instead of an `hc` child. `scripts/herdr-context` is a `SessionStart` hook that, when
+`$HC_TERMINAL_ID` is set, adds one line to the agent's context: it is in Herdr, at that terminal,
+and agents, terminals and the window go through `agent-hc`. Outside Herdr it prints nothing. The
+rules stay in the skills; the hook only points at them, so there is nothing to keep in step.
+`SessionStart` also runs after a compaction or resume, so the hint comes back then too.
+
+Claude Code, in `~/.claude/settings.json` (Codex: the same entry in `~/.codex/hooks.json`):
+
+```json
+"hooks": {
+  "SessionStart": [
+    { "hooks": [{ "type": "command", "command": "sh ~/.config/herdr-app/scripts/herdr-context", "timeout": 5 }] }
+  ]
+}
+```
+
+Check: start a new agent in Herdr and ask it where it runs.
+
+## Skill list
+
 | Skill | What it does |
 | --- | --- |
 | `agent-hc` | How an agent drives Herdr from inside it: start agents and programs with `hc` (a user's "sub-agent" is an `hc` child, not the agent's built-in in-process sub-agent; per-agent launch commands; a live `--parent` address even after compaction, checked after launch), send tasks and messages (report address, bare slash commands), wait without polling, read answers, stop them; open, split, focus and close spaces, tabs and panes with `herdr-app`. The base for `worktree-setup` and `agent-orchestration`. Needs `hc`, `herdr-app`. |

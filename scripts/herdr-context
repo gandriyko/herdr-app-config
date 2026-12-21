@@ -1,0 +1,6 @@
+#!/bin/sh
+# SessionStart hook for agents: tells an agent started in a Herdr terminal that it is there.
+# The rules themselves live in skills/agent-hc; this only points at them.
+cat >/dev/null 2>&1 || true
+[ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+echo "You are running inside Herdr, in hc terminal $HC_TERMINAL_ID. Starting an agent or sub-agent, talking to or reading another agent or terminal, and changing spaces, tabs or panes all go through the agent-hc skill (hc, herdr-app): load it first. Never use your built-in in-process sub-agent for a sub-agent the user asked for; Herdr cannot show it."
