@@ -84,8 +84,8 @@ whatever the theme. The theme gives only a light or a dark set; it never changes
 | --- | --- | --- |
 | red | a problem, needs you | CI failed, changes requested, open review threads, conflicts, No reviewer, blocked agent |
 | yellow | in progress, or waiting on me | checks running, my review requested, Awaiting review, working agent, Jira in progress |
-| blue | done on its side, waiting for a person to look or approve | PR waiting for approval, finished agent, Jira in QA / review / test |
-| green | fine, approved, finished | checks passed, Approved, Jira done |
+| blue | done on its side, waiting for a person to look or approve | PR waiting for approval, finished agent |
+| green | fine, approved, finished | checks passed, Approved, Jira in QA / review / test or done (handed over: my work on it is finished) |
 | grey | nothing yet | no checks, Copilot not run, a draft's No reviewer, Jira to do |
 
 - **Take them from `lib/status.js`.** In `render()`, `const t = withStatus(theme())`, then `t.red`, `t.yellow`, `t.blue`,

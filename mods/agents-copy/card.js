@@ -15,12 +15,12 @@ export function shareJiraKeys(mod, keys) {
 // A Jira key's status for its pill: { name, color } or null when the jira mod hasn't loaded that issue.
 // contract: `jira.statuses` is written by the jira mod ({ [key]: { name, cat } }, cat: Jira's statusCategory key:
 // new, indeterminate, done), for the issues it loads (mine, project backlogs) and the keys of shareJiraKeys; optional.
-// The status colours (status.js, `t` from withStatus): to do grey, in progress yellow, QA / review / test blue
-// (waiting for someone else), done green.
+// The status colours (status.js, `t` from withStatus): to do grey, in progress yellow, QA / review / test and done
+// green (handed over: the user's work on it is finished).
 export function jiraStatus(t, key) {
   const s = shared("jira.statuses")?.[key];
   if (!s?.name) return null;
-  const color = s.cat === "done" ? t.green : s.cat === "indeterminate" ? (/qa|review|test/i.test(s.name) ? t.blue : t.yellow) : t.grey;
+  const color = s.cat === "done" ? t.green : s.cat === "indeterminate" ? (/qa|review|test/i.test(s.name) ? t.green : t.yellow) : t.grey;
   return { name: s.name, color };
 }
 

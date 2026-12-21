@@ -749,8 +749,8 @@ export default class Jira extends View {
   // `section` keeps ids unique: an issue of mine can also sit in the backlog.
   issueRow(issue, t, section) {
     const f = issue.fields, cat = f.status?.statusCategory?.key;
-    // Status colours (status.js): in progress yellow, QA / review / test blue (waiting for someone else), done green, to do grey.
-    const color = cat === "indeterminate" ? (/qa|review|test/i.test(f.status?.name ?? "") ? t.blue : t.yellow) : cat === "done" ? t.green : t.grey;
+    // Status colours (status.js): in progress yellow, QA / review / test and done green (handed over), to do grey.
+    const color = cat === "indeterminate" ? (/qa|review|test/i.test(f.status?.name ?? "") ? t.green : t.yellow) : cat === "done" ? t.green : t.grey;
     const hotfix = (f.labels ?? []).some((l) => l.toLowerCase() === "hotfix");
     const prs = this.prIndex.get(issue.key) ?? [], open = prs.length > 0 && this.prOpen.has(issue.key);
     // The PR icon's color: red when a PR has failed CI, conflicts, requested changes or a person's open review thread; yellow while CI runs; green when

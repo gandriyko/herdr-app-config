@@ -2,8 +2,8 @@
 // Status colours: one meaning each in every mod, whatever the theme (rules: mods/AGENTS.md, Status colours).
 //   red    a problem, needs you (failed, changes requested, conflicts, blocked agent)
 //   yellow in progress, or waiting on me (checks running, my review requested, working agent, issue in progress)
-//   blue   done on its side, waiting for a person to look or approve (awaiting approval, finished agent, issue in QA)
-//   green  fine, approved, finished (checks passed, approved, issue done)
+//   blue   done on its side, waiting for a person to look or approve (awaiting approval, finished agent)
+//   green  fine, approved, finished (checks passed, approved, issue in QA or done: handed over)
 //   grey   nothing yet (no checks, not run, to do)
 // Fixed hues (GitHub Primer), a dark or a light set picked by the theme's background: a theme's own ANSI blue may be
 // grey or equal its accent, and its `done` is blue, so theme colours blurred two states (graphite: ansi4 = accent).

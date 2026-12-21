@@ -27,7 +27,7 @@ The agent is picked in the settings form from Herdr's `knownAgents()` (installed
 
 ## Files
 - main.js: UI, Jira requests, Keychain access, settings form, PR lines.
-- status.js: the status colours (rules in `mods/AGENTS.md`): issue status in progress yellow, QA / review / test blue, done green, to do grey; PR pills and icon (copy of `lib/status.js`; edit it there and run `scripts/sync-lib`).
+- status.js: the status colours (rules in `mods/AGENTS.md`): issue status in progress yellow, QA / review / test and done green, to do grey; PR pills and icon (copy of `lib/status.js`; edit it there and run `scripts/sync-lib`).
 - pr-badges.js: CI, approval and Copilot badges and the cached open-PRs GraphQL call (`openPrs`), shared with prs (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
 - pill.js: the one small-pill look shared by every panel: PR status, conflicts, labels (copy of `lib/pill.js`; edit it there and run `scripts/sync-lib`).
 - jira.svg, refresh.svg, session.svg, settings.svg, filter.svg, check.svg: icons; close.svg: the search field's clear button (shown while it has text).
