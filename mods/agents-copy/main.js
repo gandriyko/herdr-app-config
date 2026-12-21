@@ -771,8 +771,7 @@ export default class Agents extends View {
       return chip(`pr-${a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
-        .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none()))
-        .when(pr.c === "pending", (el) => el.child(svg("mods/agents-copy/spinner.svg").size(10).flex_none())); // static: CI pending can last many minutes of full-window repaints
+        .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none())); // CI pending: the yellow colour says it, no icon
     };
     // The branch's Jira key; a click opens the issue in the browser.
     // With the issue's status from the jira mod (jiraStatus): "DA-1 · In Progress" in the status colour.

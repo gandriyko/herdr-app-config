@@ -804,8 +804,7 @@ export default class Board extends View {
       return linkPill(`pr-${r.a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(`#${pr.n}`)
-        .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none()))
-        .when(pr.c === "pending", (el) => el.child(svg(ICONS + "spinner.svg").size(10).flex_none())); // static: CI pending can last many minutes of full-window repaints
+        .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none())); // CI pending: the yellow colour says it, no icon
     };
 
     const timeText = (r) => {

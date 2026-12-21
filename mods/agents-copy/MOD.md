@@ -39,7 +39,7 @@ Lists agents like the shipped `agents` panel, in Priority or Grouped by space, w
 - waiting.js: the waiting marks (on a person or QA) (`agents.waiting`), shared with agents-board. Copy of `lib/waiting.js`; edit it there and run `scripts/sync-lib`.
 - hourglass.svg, flask.svg: the waiting icons, on a person and on QA (copies of `lib/`).
 - ticks.js, ticks-1.svg … ticks-12.svg: the working mark in the narrow rail and on a folded group header, a clock of 12 ticks with one lit per 5 minutes of work (copies of `lib/`). Static on purpose: an animation repaints the whole window every frame.
-- check.svg, eye.svg, search.svg, columns.svg, chevron-down.svg, chevron-right.svg, clock.svg, filter.svg, layers.svg, more.svg, pin.svg, pin-off.svg, spinner.svg, x.svg: icons.
+- check.svg, eye.svg, search.svg, columns.svg, chevron-down.svg, chevron-right.svg, clock.svg, filter.svg, layers.svg, more.svg, pin.svg, pin-off.svg, x.svg: icons.
 - gpui-kit.d.ts, jsconfig.json: editor typings only.
 
 ## Settings and data
