@@ -655,13 +655,18 @@ export default class Prs extends View {
     const b = this.branch;
     const current = Boolean(b) && (b === pr.headRefName || b === `pr-${pr.number}-${worktreeSlug(pr.headRefName ?? "")}`);
     // Status pills under the branch (statusPills: CI, Review, Copilot, colour only; the tooltip spells it out).
-    // Review only with a result (approved, changes requested, open threads): its grey and yellow states are the
-    // people-review pill's no reviewer / awaiting review / review by me here.
+    // The Review slot always holds one pill, so the order never changes: Review with a result (approved, changes
+    // requested, open threads; a pending request is added to its tooltip), else who is asked (peopleReview):
+    // Review by me / Awaiting review (yellow), No reviewer (red, not on a draft), else the grey Review.
     const soft = mixHex(t.ansi1, t.foreground, 0.6);
-    const result = pr.approvalState || pr.humanOpen;
+    const people = pr.people ?? { state: "", names: [] }, waiting = people.state === "wait" ? `Waiting for review from ${people.names.join(", ")}` : "";
+    const slot = (p) => p.id !== "ap" ? p
+      : pr.approvalState || pr.humanOpen ? { ...p, tip: [p.tip, waiting].filter(Boolean).join(" · ") }
+      : waiting ? { ...p, key: pr.needMe ? "Review by me" : "Awaiting review", color: t.working, tip: waiting }
+      : people.state === "none" && !pr.isDraft ? { ...p, key: "No reviewer", color: soft, tip: "No person is asked to review and nobody has reviewed yet" }
+      : p;
     const pills = statusPills(t, { ci: pr.ciState, approval: pr.approvalState, needMe: pr.needMe, cp: pr.cpBadge, open: pr.humanOpen })
-      .filter((p) => p.id !== "ap" || result)
-      .map((p) => pill(p.color).id(`${p.id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key));
+      .map(slot).map((p) => pill(p.color).id(`${p.id}-${pr.number}`).flex_none().tooltip(p.tip).child(p.key));
     return v_flex().id(`pr-${pr.number}`).flex_none().px(8).py(4).gap(2).rounded(5).cursor_pointer()
       .when(current, (e) => e.bg(t.selected).border_l_2().border_color(t.accent))
       .hover((s) => s.bg(t.hover)).tooltip(`#${pr.number} ${pr.title}\n${pr.headRefName} → ${pr.baseRefName}${pr.hotfix ? "\nLabel: hotfix" : ""}${current ? "\nCurrent branch" : ""}`)
@@ -689,12 +694,6 @@ export default class Prs extends View {
         .when(Boolean(pr.author?.login), (e) => e.child(div().flex_none().max_w(120).truncate().text_color(t.muted).child(pr.author.login))))
       .child(h_flex().gap(3).flex_wrap().items_center()
         .children(pills)
-        // People asked to review (peopleReview): yellow while a request waits ("review by me" when mine is among
-        // them), red when nobody is asked (not on a draft: its pill already says it isn't ready for review).
-        .when(pr.people?.state === "wait", (e) => e.child(pill(t.working).id(`people-${pr.number}`).flex_none()
-          .tooltip(`Waiting for review from ${pr.people.names.join(", ")}`).child(pr.needMe ? "review by me" : "awaiting review")))
-        .when(pr.people?.state === "none" && !pr.isDraft, (e) => e.child(pill(soft).id(`people-${pr.number}`).flex_none()
-          .tooltip("No person is asked to review and nobody has reviewed yet").child("no reviewer")))
         // Draft: a purple pill (theme's ansi5, a colour no other mark here uses).
         .when(pr.isDraft, (e) => e.child(pill(t.ansi5).id(`draft-${pr.number}`).flex_none().tooltip("Draft: not ready for review")
           .child(svg("mods/prs/draft.svg").size(10)).child("draft")))
