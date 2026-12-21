@@ -655,13 +655,13 @@ export default class Prs extends View {
     const b = this.branch;
     const current = Boolean(b) && (b === pr.headRefName || b === `pr-${pr.number}-${worktreeSlug(pr.headRefName ?? "")}`);
     // Status pills under the branch (statusPills: CI, Review, Copilot, colour only; the tooltip spells it out).
-    // The Review slot always holds one pill, so the order never changes: a result (green Approved; red Review for
-    // changes requested or open threads; a pending request is added to its tooltip), else who is asked (peopleReview):
+    // The Review slot always holds one pill, so the order never changes: a result (red Changes requested, red Open
+    // threads from people, green Approved; a pending request is added to its tooltip), else who is asked (peopleReview):
     // Review by me / Awaiting review (yellow), No reviewer (red, not on a draft), else the grey Review.
     const soft = mixHex(t.ansi1, t.foreground, 0.6);
     const people = pr.people ?? { state: "", names: [] }, waiting = people.state === "wait" ? `Waiting for review from ${people.names.join(", ")}` : "";
     const slot = (p) => p.id !== "ap" ? p
-      : pr.approvalState || pr.humanOpen ? { ...p, key: p.color === t.done ? "Approved" : p.key, tip: [p.tip, waiting].filter(Boolean).join(" · ") }
+      : pr.approvalState || pr.humanOpen ? { ...p, key: pr.approvalState === "changes" ? "Changes requested" : pr.humanOpen ? "Open threads" : "Approved", tip: [p.tip, waiting].filter(Boolean).join(" · ") }
       : waiting ? { ...p, key: pr.needMe ? "Review by me" : "Awaiting review", color: t.working, tip: waiting }
       : people.state === "none" && !pr.isDraft ? { ...p, key: "No reviewer", color: soft, tip: "No person is asked to review and nobody has reviewed yet" }
       : p;
