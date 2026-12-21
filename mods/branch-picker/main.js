@@ -420,10 +420,8 @@ export default class BranchPicker extends View {
           .tooltip(this.fetching ? "git fetch is running…" : !this.upstream ? "No upstream to pull from" : this.behind ? `git pull: ${this.behind} commit${this.behind === 1 ? "" : "s"} from ${this.upstream} (as of the last fetch)` : `git pull from ${this.upstream}`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.pull(cx); })
-          .when(Boolean(this.fetching), s => s.child(svg("mods/branch-picker/spinner.svg").size(10).text_color(t.dim).spin(900)))
           .child(`Pull${this.behind ? ` ↓${this.behind}` : ""}`)))
         .when(cur, el => el.child(div().flex_none().text_size(11).text_color(t.accent).child("current")))
-        .when(busy, el => el.child(svg("mods/branch-picker/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!cur && !busy && r.b.at > 0, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(r.b.at))));
     };
     return v_flex()
