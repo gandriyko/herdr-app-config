@@ -20,8 +20,10 @@ const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens"
 const MINE_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY rank ASC";
 // The saved project keys: "DA, OPS" → ["DA", "OPS"].
 const projectKeys = (text) => (text ?? "").split(",").map((p) => p.trim()).filter(Boolean);
-// The search text, lower-cased; a pasted issue URL (/browse/DA-1, /issues/DA-1, ?selectedIssue=DA-1) becomes its key.
-const queryOf = (text) => { const q = text.trim().toLowerCase(); return /(?:\/browse\/|\/issues\/|[?&]selectedissue=)([a-z][a-z0-9_]*-\d+)/.exec(q)?.[1] ?? q; };
+// The issue key of a pasted issue URL (/browse/DA-1, /issues/DA-1, ?selectedIssue=DA-1), or null for any other text.
+const urlKeyOf = (text) => /(?:\/browse\/|\/issues\/|[?&]selectedissue=)([a-z][a-z0-9_]*-\d+)/i.exec(text)?.[1].toUpperCase() ?? null;
+// What a row, the groups and sorting read of an issue.
+const FIELDS = ["summary", "status", "issuetype", "labels", "updated", "created", "parent"];
 // A search refreshes past the caches at most this often (a click on Refresh counts too).
 const SEARCH_REFRESH_MS = 5 * 60 * 1000;
 const backlogJql =(keys) => `project in (${keys.map((k) => `"${k}"`).join(", ")}) AND sprint is EMPTY AND statusCategory != Done ORDER BY rank ASC`;
@@ -188,8 +190,8 @@ export default class Jira extends View {
     this.filterOpen = false;
     this.search = InputState.new({ placeholder: "Search by key, title or URL" });
     this.search.on("change", (_e, cx) => {
-      this.query = queryOf(this.search.value());
-      if (this.query && Date.now() - (this.forcedAt ?? 0) >= SEARCH_REFRESH_MS) this.refresh(cx, true);
+      this.setQuery(this.search.value());
+      if (this.query && Date.now() - (this.forcedAt ?? 0) >= SEARCH_REFRESH_MS) this.refresh(cx, true); else this.lookup(cx);
       cx.notify();
     });
     // Auto-sync is off until switched on (jira.auto = "1"); the list loads once on open either way.
@@ -218,6 +220,35 @@ export default class Jira extends View {
       if (r && r.ts !== this.prsTs) { this.prsTs = r.ts; if (r.ts > this.started) this.loadPrs(cx); }
       // The agents mods show other Jira keys: their statuses are asked for when that set changes.
       if (this.otherKeys().join(",") !== this.othersAsked) this.loadOthers(cx);
+    });
+  }
+
+  // The search: text to match, or the issue of a pasted URL (`urlKey`), which shows whatever the filters say.
+  setQuery(text) {
+    const key = urlKeyOf(text);
+    if (key !== this.urlKey) { this.urlKey = key; this.found = null; this.foundError = null; }
+    this.query = text.trim().toLowerCase();
+  }
+
+  // The issue of a pasted URL when it is not among the loaded ones (someone else's, closed): asked from Jira by its key
+  // into `found`, kept only while that URL is in the search. Asked again on every refresh.
+  lookup(cx) {
+    const key = this.urlKey;
+    if (!key || [...this.mine, ...this.backlog].some((i) => i.key === key)) return;
+    cx.spawn(async (cx) => {
+      let issue = null, error = null, icons = null;
+      try {
+        const creds = await credentials(), s = this.settings(), base = s.base ?? s.site;
+        if (!creds || !s.site) throw new Error("Jira is not connected");
+        issue = await withTimeout(cx, jira(base, creds.auth, `/rest/api/3/issue/${key}?fields=${[...FIELDS, "assignee"].join(",")}`), 15000, null);
+        if (!issue) throw new Error("Jira did not answer in 15 s");
+        icons = { auth: creds.auth, base, site: s.site, issues: [issue] };
+      } catch (e) { error = e.status === 404 ? `${key} does not exist or you have no access to it` : String(e.message ?? e); }
+      if (this.urlKey !== key) return;
+      // A failed repeat keeps the issue already shown.
+      if (issue) { this.found = issue; this.foundError = null; } else this.foundError = error;
+      cx.notify();
+      if (icons) await this.loadIcons(cx, icons);
     });
   }
 
@@ -373,6 +404,7 @@ export default class Jira extends View {
   refresh(cx, force = false) {
     if (force) this.forcedAt = Date.now();
     this.loadPrs(cx, force);
+    this.lookup(cx);
     // Herdr's fetch has no timeout or abort: a request that hangs would keep `loading` (and so every
     // refresh) blocked for good. After 2 minutes a new one may start; the hung one's finally leaves it be.
     if (this.loading && Date.now() - this.loadingSince < 120000) return;
@@ -399,12 +431,11 @@ export default class Jira extends View {
           .then((all) => all.find((f) => f.schema?.custom === "com.pyxis.greenhopper.jira:gh-sprint")?.id ?? null, () => null);
         // ponytail: the top 100 by rank of mine and of the backlog(s), sorted here by the picked order;
         // page with nextPageToken if that's ever too few.
-        const fields = ["summary", "status", "issuetype", "labels", "updated", "created", "parent"];
         const search = (jql, fields, maxResults) => jira(base, creds.auth, "/rest/api/3/search/jql", { jql, fields, maxResults });
         const keys = s.backlog === false ? [] : projectKeys(s.project);
         const [{ issues = [] }, { issues: backlog = [] }] = await Promise.all([
-          search(MINE_JQL, [...fields, ...(this.sprintField ? [this.sprintField] : [])], 100),
-          keys.length ? search(backlogJql(keys), fields, 100) : { issues: [] },
+          search(MINE_JQL, [...FIELDS, ...(this.sprintField ? [this.sprintField] : [])], 100),
+          keys.length ? search(backlogJql(keys), FIELDS, 100) : { issues: [] },
         ]);
         for (const issue of issues) issue.sprint = sprintOf(issue.fields[this.sprintField]);
         // The place in Jira's rank order (the board's order), as both searches return them.
@@ -661,7 +692,7 @@ export default class Jira extends View {
   }
 
   summaryOf(key) {
-    return [...this.mine, ...this.backlog].find((i) => i.key === key)?.fields.summary ?? "";
+    return [...this.mine, ...this.backlog, ...(this.found ? [this.found] : [])].find((i) => i.key === key)?.fields.summary ?? "";
   }
 
   // The session button and a PR line's go-to (with that PR; the session button takes the issue's PR when it has
@@ -855,7 +886,8 @@ export default class Jira extends View {
     const t = withStatus(theme()), q = this.query, form = this.setup || this.editing;
     const picked = this.statuses, filtered = this.current || picked.size > 0;
     const byStatus = (issue) => !picked.size || picked.has(issue.fields.status?.name ?? "");
-    const match = (issue) => byStatus(issue) && (!q || issue.key.toLowerCase().includes(q) || (issue.fields.summary ?? "").toLowerCase().includes(q));
+    const urlKey = this.urlKey; // a pasted URL: only that issue, past the filters
+    const match = (issue) => urlKey ? issue.key === urlKey : byStatus(issue) && (!q || issue.key.toLowerCase().includes(q) || (issue.fields.summary ?? "").toLowerCase().includes(q));
     const s = this.settings(), view = `${s.groupBy}|${s.sort}|${s.project}`;
     if (this.view !== view) { this.view = view; this.regroup(); }
     // Only while some PR line shows (render reruns when panes change, so it stays current).
@@ -863,11 +895,15 @@ export default class Jira extends View {
     // The issue(s) of the focused terminal's branch (a worktree's "DPM-1143-…"), highlighted; render reruns on focus moves.
     const branch = this.focusBranch();
     this.currentKeys = new Set(branch ? [...branch.matchAll(/[A-Za-z][A-Za-z0-9_]*-\d+/g)].map((m) => m[0].toUpperCase()) : []);
-    const inCurrent = (issue) => !this.current || issue.sprint?.state === "active";
+    const inCurrent = (issue) => Boolean(urlKey) || !this.current || issue.sprint?.state === "active";
     const groups = this.groups.map((g) => ({ ...g, issues: g.issues.filter((i) => inCurrent(i) && match(i)) })).filter((g) => g.issues.length);
-    const showBacklog = !this.current && s.backlog !== false;
+    const showBacklog = Boolean(urlKey) || (!this.current && s.backlog !== false);
     const backlogGroups = !showBacklog ? [] : this.backlogGroups.map((g) => ({ ...g, issues: g.issues.filter(match) })).filter((g) => g.issues.length);
-    const empty = form ? null : this.error || (this.loading && !this.mine.length ? "Loading…"
+    // Not among the loaded ones: the looked up issue, under its assignee.
+    if (urlKey && this.found && !groups.length && !backlogGroups.length)
+      groups.push({ name: this.found.fields.assignee?.displayName ?? "Unassigned", issues: [this.found] });
+    const empty = form ? null : this.error || (urlKey ? (groups.length || backlogGroups.length ? null : this.foundError ?? `Looking up ${urlKey}…`)
+      : this.loading && !this.mine.length ? "Loading…"
       : q && !groups.length && !backlogGroups.length ? "No matches" : !this.mine.length ? "No open issues assigned to you"
       : !groups.length ? (picked.size ? "None of your issues match the filter" : "No issues in the current sprint") : null);
     // The popover's statuses: those of the issues the sprint filter leaves (in Jira's board order), with
@@ -913,7 +949,7 @@ export default class Jira extends View {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).flex_1().h_full().text_size(13).text_color(t.foreground))
           .when(Boolean(this.query), (s) => s.child(div().id("search-clear").size(18).flex_none().flex().items_center().justify_center().rounded(4)
             .cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Clear search")
-            .on_click((_e, cx) => { this.search.set_value(""); this.query = ""; cx.notify(); }).child(svg("mods/jira/close.svg").size(10)))))
+            .on_click((_e, cx) => { this.search.set_value(""); this.setQuery(""); cx.notify(); }).child(svg("mods/jira/close.svg").size(10)))))
         // Opens the filter popover; filled while a filter is on, with the number of filters.
         .child(h_flex().id("filter").flex_none().h(28).min_w(28).px(7).gap(4).items_center().justify_center().rounded(7).border_1().cursor_pointer()
           .border_color(this.filterOpen ? t.accent : t.border).text_color(filtered ? t.foreground : t.muted)
