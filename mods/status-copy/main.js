@@ -289,17 +289,18 @@ export default class WorkspaceStatus extends View {
 
   // A pull, commit or checkout from anywhere (a terminal, a popup closed before its pull ended) moves a ref:
   // watch the active local repo's git dir and let the next tick ask again. The common dir holds every
-  // worktree's HEAD and the shared refs. One watch at a time; an older loop ends when it wakes.
+  // worktree's HEAD and the shared refs. One watch at a time: the older one is cancelled, and its loop ends.
   // ponytail: recursive on macOS (objects too), but a batch only clears a timestamp; the 2 s tick coalesces.
   watch(key, cwd, cx) {
     this.watching = key;
     const gen = this.watchGen = (this.watchGen ?? 0) + 1;
+    this.folderWatch?.cancel();
     cx.spawn(async () => {
       const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, timeout: 5000 }).catch(() => null);
       const dir = r?.code === 0 ? r.stdout.trim() : null;
       try {
         while (dir && this.watchGen === gen) {
-          const paths = await watchFolder(dir);
+          const paths = await (this.folderWatch = watchFolder(dir));
           if (this.watchGen === gen && paths?.some((p) => p === dir || REFS.test(p))) delete this.checked[key];
         }
       } catch { /* no watch: the 30 s ask still runs */ }

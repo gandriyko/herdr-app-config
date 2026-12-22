@@ -136,19 +136,27 @@ export default class Changes extends View {
     this.refresh(cx);
   }
 
+  // A watch left pending keeps a thread in Herdr until that folder changes: cancel it with the folder.
+  unwatch() {
+    this.watched = null;
+    for (const w of this.watches ?? []) w?.cancel();
+    this.watches = [];
+  }
+
   watch(root, gitDir, cx) {
     if (this.on || this.watched === root) return;
+    this.unwatch();
     this.watched = root;
-    // Each watch() is a generation: loops of an older one (still waiting in watchFolder) end when
-    // they wake, so going A → B → A doesn't leave two watchers on A.
+    // Each watch() is a generation: the loops of an older one, woken by unwatch(), end,
+    // so going A → B → A doesn't leave two watchers on A.
     const gen = this.watchGen = (this.watchGen ?? 0) + 1;
     const live = () => this.watchGen === gen && this.watched === root;
     // A worktree's index and HEAD live outside it (the main repo's .git/worktrees/<name>), so commits
     // and staging there would only show on the 10 s timer: watch that folder too.
-    for (const dir of gitDir.startsWith(root + "/") ? [root] : [root, gitDir]) cx.spawn(async (cx) => {
+    for (const [i, dir] of (gitDir.startsWith(root + "/") ? [root] : [root, gitDir]).entries()) cx.spawn(async (cx) => {
       try {
         while (live()) {
-          const paths = await watchFolder(dir);
+          const paths = await (this.watches[i] = watchFolder(dir));
           if (live() && !(paths?.length && paths.every((p) => NOISE.test(p)))) this.auto(cx);
         }
       } catch { if (dir === root && live()) this.watched = null; }
@@ -160,7 +168,7 @@ export default class Changes extends View {
     const shown = this.shownState();
     if (context !== this.context) {
       this.context = context; this.collapsed = new Set(); this.root = null; this.files = []; this.open = null;
-      this.pk = null; this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.limited = false;
+      this.pk = null; this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.unwatch(); this.limited = false;
       // A load left behind in the old folder (a slow git) must not hold this one: stale() drops its
       // result, and the new generation owns `loading` and `again` from here.
       this.loading = false; this.again = false; this.quietUntil = 0; this.loadGen = (this.loadGen ?? 0) + 1;

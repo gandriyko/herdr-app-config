@@ -117,7 +117,7 @@ export default class Files extends View {
     this.watched = root;
     const context = this.context;
     cx.spawn(async cx => {
-      try { while (this.context === context) { await watchFolder(root); if (this.current(context)) this.auto(cx); } }
+      try { while (this.context === context) { await (this.folderWatch = watchFolder(root)); if (this.current(context)) this.auto(cx); } }
       catch { if (this.context === context) this.watched = null; }
     });
   }
@@ -155,6 +155,7 @@ export default class Files extends View {
       const saved = this.saved.get(next);
       this.context = { key: next, ...loc }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.revealed = null; this.scrollTo = null;
+      this.folderWatch?.cancel(); // the old folder's watch: its loop wakes and ends
       this.pending = new Set(); this.marks = {}; this.untracked = new Set(); this.top = null; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
       this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0;
       const query = saved?.query ?? "";

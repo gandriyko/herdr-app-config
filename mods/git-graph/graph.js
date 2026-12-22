@@ -208,8 +208,8 @@ export class Graph {
     this.seen = new Map(); this.commitDetails = new Map();
     // Fetch all: its progress for one Manygit folder, and each repository's last failure.
     this.fetchAll = null; this.fetchErrors = new Map();
-    // Manygit's .git watchers, one per repository, kept while it's listed (see watchRepos).
-    this.watched = new Set();
+    // Manygit's .git watchers by repository path, kept while it's listed (see watchRepos).
+    this.watched = new Map();
     // Herdr's agents per machine, for a row's "New … tab" (as its + menu lists them).
     this.agents = new Map();
     this.handle = cx.focus_handle();
@@ -229,6 +229,7 @@ export class Graph {
   reset() {
     Object.assign(this, folderState());
     this.watchToken++; this.watching = null; this.picking = false;
+    this.folderWatch?.cancel(); // its loop wakes and ends
   }
 
   // Leaving a folder keeps it as it was; coming back shows that at once, while refresh reads it again.
@@ -243,6 +244,7 @@ export class Graph {
       // A folder read ahead has its history but no table yet.
       if (this.root && !this.commits.length) this.build();
     }
+    this.unwatchRepos();
   }
 
   // A load belongs to its folder: a new folder starts at once, and a slower
@@ -281,6 +283,7 @@ export class Graph {
       } catch (e) {
         if (!stale()) { this.state = "error"; this.error = String(e?.message ?? e); }
       } finally {
+        this.unwatchRepos();
         if (this.loading?.id === id) {
           this.loading = null; cx.notify();
           if (this.again) this.refresh(cx);
@@ -317,17 +320,21 @@ export class Graph {
 
   // A commit, checkout or fetch in any listed repository updates its row (local
   // folders). One loop per repository, whoever asks: opening one and coming back
-  // keeps them, and the loop of a repository no longer listed ends at its next change.
+  // keeps them, and unwatchRepos ends the loop of a repository no longer listed.
+  listed(path) { return !this.on && Boolean(this.workspace?.repos.some((r) => r.path === path)); }
+  unwatchRepos() { for (const [path, w] of this.watched) if (!this.listed(path)) w?.cancel(); }
   watchRepos(repos, cx) {
     for (const { path } of repos) {
       if (this.watched.has(path)) continue;
-      this.watched.add(path);
+      this.watched.set(path, null);
       cx.spawn(async (cx) => {
         try {
-          for (;;) {
-            const paths = await watchFolder(`${path}/.git`), ws = this.workspace;
-            if (!ws || this.on || !ws.repos.some((r) => r.path === path)) break;
-            const root = ws.root;
+          while (this.listed(path)) {
+            const w = watchFolder(`${path}/.git`);
+            this.watched.set(path, w);
+            const paths = await w;
+            if (!this.listed(path)) break;
+            const root = this.workspace.root;
             if (paths.some((p) => isRefChange(p.replace(/\\/g, "/")) || /[/\\]index$/.test(p))) await this.readStatus(path, null, () => this.workspace?.root !== root, cx);
           }
         } catch {} // a worktree's .git is a file: its row updates with the list
@@ -420,7 +427,7 @@ export class Graph {
         if (token !== this.watchToken || this.key() !== context) return;
         while (token === this.watchToken) {
           // Windows reports backslashes; the ref checks read slashes.
-          const paths = (await watchFolder(dir)).map((p) => p.replace(/\\/g, "/"));
+          const paths = (await (this.folderWatch = watchFolder(dir))).map((p) => p.replace(/\\/g, "/"));
           if (token !== this.watchToken) return;
           if (paths.some(isRefChange)) this.refresh(cx);
         }

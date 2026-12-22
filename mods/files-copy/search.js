@@ -58,7 +58,7 @@ export class SearchView {
     if (!this.live || moved) { this.live = true; this.watch(cx); if (this.query.value()) this.run(cx); }
     if (focus) cx.timer.after(0, () => this.query.focus());
   }
-  hide() { this.live = false; this.watchGen++; }
+  hide() { this.live = false; this.watchGen++; this.folderWatch?.cancel(); }
   save() { try { localStorage.setItem(OPTS, JSON.stringify(this.o)); } catch {} }
   // Each place (space + folder) keeps its own query, Include / Exclude, answer and picked hit (the panel holds them
   // in its per-place map); Aa / W / .* are shared by all. state() is the place's copy, restore() brings one back
@@ -80,11 +80,12 @@ export class SearchView {
   // Files changed under the folder (local only): search again, unless every path is in a skipped folder.
   watch(cx) {
     const gen = ++this.watchGen, root = this.root;
+    this.folderWatch?.cancel();
     if (this.on) return;
     cx.spawn(async cx => {
       try {
         while (this.live && gen === this.watchGen) {
-          const paths = await watchFolder(root);
+          const paths = await (this.folderWatch = watchFolder(root));
           // Searching again waits for the window to be focused.
           while (this.live && gen === this.watchGen && window()?.active === false) await cx.sleep(2000);
           if (!this.live || gen !== this.watchGen) return;
