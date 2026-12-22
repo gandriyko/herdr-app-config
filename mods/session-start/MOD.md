@@ -33,6 +33,7 @@ Outside a git repo the dialog only starts the agent there (or resumes) with `<ke
 
 ## Files
 - main.js: the dialog, git, human-history and the agent start.
+- task.js: branch, worktree and tab names and the agent's first message. Plain JavaScript, no Herdr imports: `scripts/task-start` (the task-start skill, no dialog) imports it in Node.
 - claude-bg.js: copy of lib/claude-bg.js (stops a Claude session live in Claude's background before resume); edit lib/claude-bg.js, then scripts/sync-lib.
 - chevron-down.svg: the repo dropdown's icon.
 - mod.json: `place: none`, the overlay size.

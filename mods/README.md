@@ -44,6 +44,7 @@ in Herdr reads them through links in `~/.claude/skills` and `~/.agents/skills` (
 | Skill | What it does |
 | --- | --- |
 | [agent-hc](../skills/agent-hc/SKILL.md) | How an agent drives Herdr: starts agents and programs with `hc` (a user's sub-agent is an `hc` child), sends tasks, waits, reads answers, stops them; spaces, tabs and panes with `herdr-app`. |
+| [task-start](../skills/task-start/SKILL.md) | Starts a separate agent on a ticket from the chat, always in a new worktree, unless the ticket already has an agent or a worktree. |
 | [task-split](../skills/task-split/SKILL.md) | Splits a task or PR into parts for parallel agents and agrees the split with the user. |
 | [worktree-setup](../skills/worktree-setup/SKILL.md) | Creates a git worktree per agreed part and starts a child agent in each. |
 | [agent-orchestration](../skills/agent-orchestration/SKILL.md) | Leads the running child agents: routes their questions, waits for reports, verifies results. |

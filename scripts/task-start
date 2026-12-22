@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Starts an agent on a ticket without a dialog: always a new branch, a new worktree and a new session.
+//   task-start --key DA-123 --summary "Title" --folder <any checkout of the repo>
+//     [--note "…"] [--base master] [--agent claude|codex] [--dry-run] [--force]  < description
+// A ticket that already has an agent or a worktree is not started: prints { already_started } and exits 3 (--force starts it).
+// Names and the agent's first message are the session-start mod's own (task.js), so both ways start alike.
+// Prints { branch, path, base, others, space, terminal }; `others`: branches that already name the key.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const AGENTS = { claude: ["claude"], codex: ["codex", "--no-daemon"] };
+const root = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..");
+const { branchFor, tabName, worktreePath, worktreeTask, oneLine, mentions } =
+  await import(join(root, "mods/session-start/task.js"));
+
+const fail = (message) => { console.error(`task-start: ${message}`); process.exit(1); };
+const sh = (cmd, args, cwd) => {
+  try { return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(); }
+  catch (e) { fail(`${cmd} ${args.slice(0, 3).join(" ")}: ${(e.stderr || e.stdout || e.message).trim().split("\n").pop()}`); }
+};
+
+const { values: v } = parseArgs({ options: {
+  key: { type: "string" }, summary: { type: "string" }, folder: { type: "string" }, note: { type: "string", default: "" },
+  base: { type: "string" }, agent: { type: "string", default: "claude" }, "dry-run": { type: "boolean", default: false },
+  force: { type: "boolean", default: false },
+} });
+if (!/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(v.key ?? "")) fail("--key must be a ticket key such as DA-123");
+if (!v.summary || !v.folder) fail("--summary and --folder are required");
+const argv = AGENTS[v.agent] ?? fail(`--agent must be one of: ${Object.keys(AGENTS).join(", ")}`);
+const description = process.stdin.isTTY ? "" : oneLine(readFileSync(0, "utf8"));
+
+const key = v.key.toUpperCase();
+const git = (...args) => sh("git", args, v.folder);
+const main = git("rev-parse", "--path-format=absolute", "--git-common-dir").replace(/\/\.git\/?$/, "");
+
+// Already started? An agent (any repo) whose space, tab or folder names the key, or a worktree of this repo on its branch.
+// A tab is titled "<key of its checkout's branch> › <topic>": that prefix says nothing about the agent's own task.
+const agents = JSON.parse(sh("hc", ["ls"])).terminals
+  .filter((t) => t.status && t.address !== process.env.HC_TERMINAL_ID)
+  .filter((t) => mentions(`${(t.where ?? "").replace(/ \/ \S+ › /, " / ")} ${t.cwd ?? ""}`.toUpperCase(), key))
+  .map(({ address, status, where, cwd }) => ({ address, status, where, cwd }));
+const worktrees = git("worktree", "list", "--porcelain").split(/\n\s*\n/).map((block) => ({
+  path: /^worktree (.+)$/m.exec(block)?.[1], branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? null,
+})).filter((w) => mentions(`${w.path} ${w.branch}`.toUpperCase(), key));
+if ((agents.length || worktrees.length) && !v.force) {
+  console.log(JSON.stringify({ already_started: { agents, worktrees } }, null, 2));
+  process.exit(3);
+}
+
+git("fetch", "--quiet", "origin");
+const base = v.base ?? git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").replace(/^origin\//, "");
+const taken = new Set(git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin").split("\n")
+  .map((r) => r.replace(/^refs\/(heads|remotes\/origin)\//, "")));
+
+const name = branchFor(key, v.summary);
+let branch = name;
+for (let n = 2; taken.has(branch) || existsSync(worktreePath(main, branch)); n++) branch = `${name}-${n}`;
+const path = worktreePath(main, branch);
+const others = [...taken].filter((b) => mentions(b.toUpperCase(), key));
+if (v["dry-run"]) { console.log(JSON.stringify({ branch, path, base, others }, null, 2)); process.exit(0); }
+
+git("worktree", "add", "--quiet", "--no-track", "-b", branch, path, `origin/${base}`);
+const task = worktreeTask({ key, summary: oneLine(v.summary), description, path, branch, base, main, fresh: true,
+  openspec: existsSync(join(path, "openspec")) });
+const note = oneLine(v.note);
+const made = JSON.parse(sh("herdr-app", ["do", "space.new", JSON.stringify({ name: tabName(key, v.summary), folder: path, argv,
+  task: note ? `${task} — My notes (they come first): ${note}` : task, focus: false })]));
+console.log(JSON.stringify({ branch, path, base, others, space: made.space, terminal: made.terminal }, null, 2));
