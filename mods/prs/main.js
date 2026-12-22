@@ -216,11 +216,11 @@ export default class Prs extends View {
   entry(r, viewer, listed) {
     // Opened by me (null when my login is unknown: the list isn't grouped).
     const prs = listed.map((pr) => ({ ...pr, mine: viewer ? pr.author?.login === viewer : null }));
-    return { prs, entry: { name: r.name, prs: prs.map(({ statusCheckRollup, reviews, reviewRequests, body, labels, cpUrls, ...pr }) => ({ ...pr,
+    return { prs, entry: { name: r.name, prs: prs.map(({ statusCheckRollup, reviews, opinions, reviewRequests, body, labels, cpUrls, ...pr }) => ({ ...pr,
       hotfix: (labels ?? []).some((l) => /hotfix/i.test(l.name ?? "")),
       labels: (labels ?? []).map(({ name, color }) => ({ name, color })),
-      ciState: ci(statusCheckRollup), approvalState: approval({ reviews, reviewDecision: pr.reviewDecision }), body: (body ?? "").slice(0, 500),
-      cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls), review: reviewState({ ...pr, reviews, reviewRequests }),
+      ciState: ci(statusCheckRollup), approvalState: approval({ ...pr, reviews, opinions, reviewRequests }), body: (body ?? "").slice(0, 500),
+      cpBadge: copilotBadge({ ...pr, reviews, reviewRequests }, cpUrls), review: reviewState({ ...pr, reviews, opinions, reviewRequests }),
       repo: { cwd: r.cwd, on: r.on } })), error: null } };
   }
 
@@ -321,12 +321,13 @@ export default class Prs extends View {
         // The list row's badges, worked out from this answer, so they are there whichever mod opened the popup.
         const checks = v.statusCheckRollup ?? [], asked = v.reviewRequests ?? [], checkName = (c) => c.name ?? c.context ?? "";
         const cpUrls = th?.code === 0 ? all.filter((n) => !n.isResolved && isCopilot(n.comments?.nodes?.[0]?.author)).map((n) => n.comments.nodes[0].url) : undefined;
+        // Unresolved threads a person other than the author started, as openPrs counts them (humanOpen).
+        const humanOpen = threads.filter((n) => { const a = n.comments?.nodes?.[0]?.author; return a && !isCopilot(a) && a.login !== v.author?.login; }).length;
         const badges = { ci: ci(checks), checks: checks.length,
           failed: [...new Set(checks.filter((c) => ci([c]) === "fail").map(checkName))], running: [...new Set(checks.filter((c) => ci([c]) === "wait").map(checkName))],
-          approval: approval({ reviews: v.reviews, reviewDecision: v.reviewDecision }), cp: copilotBadge({ reviews: v.reviews, reviewRequests: asked }, cpUrls),
+          approval: approval({ reviews: v.reviews, reviewDecision: v.reviewDecision, reviewRequests: asked, humanOpen: th?.code === 0 ? humanOpen : undefined }), cp: copilotBadge({ reviews: v.reviews, reviewRequests: asked }, cpUrls),
           conflict: v.mergeable === "CONFLICTING", draft: Boolean(v.isDraft), needMe: Boolean(me) && asked.some((x) => x.login === me),
-          // Unresolved threads a person other than the author started, as openPrs counts them (humanOpen).
-          open: threads.filter((n) => { const a = n.comments?.nodes?.[0]?.author; return a && !isCopilot(a) && a.login !== v.author?.login; }).length,
+          open: humanOpen,
           labels: (v.labels ?? []).map(({ name, color }) => ({ name, color })) };
         this.detail = { me, mineApproved: Boolean(me && by.includes(me)), title: v.title, body: v.body ?? "", author: v.author?.login, from: v.headRefName, to: v.baseRefName, created: v.createdAt,
           approvedBy: by, comments: items, threads: rest, copilot: cp, badges };
@@ -649,7 +650,7 @@ export default class Prs extends View {
     // The Review slot always holds one pill, so the order never changes: its name and colour from reviewState
     // (a pending request is added to a result's tooltip); No reviewer is grey on a draft. "" (no reviewState yet) keeps
     // the grey Review.
-    const rv = pr.review ?? { state: "", names: [] }, waiting = rv.names.length ? `Waiting for review from ${rv.names.join(", ")}` : "";
+    const rv = pr.review ?? { state: "", names: [] }, waiting = rv.names.length ? `Waiting for ${rv.again ? "re-review" : "review"} from ${rv.names.join(", ")}` : "";
     const REVIEW = { changes: ["Changes requested", t.red], threads: ["Open threads", t.red], approved: ["Approved", t.green],
       me: ["Review by me", t.yellow], wait: ["Awaiting review", t.yellow], none: ["No reviewer", pr.isDraft ? t.grey : t.red],
       commented: ["Commented", t.grey] };

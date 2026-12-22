@@ -19,7 +19,7 @@ const REVIEW_WORD = { changes: "changes requested", threads: "open review thread
 export const prStateColor = (t, s) => ({ fail: t.red, pending: t.yellow, review: t.blue, ready: t.green }[s] ?? t.grey);
 
 // A PR pill's tooltip: the state and what makes it so.
-export const prTip = (pr) => `PR #${pr.n}${REVIEW_WORD[pr.rv] ? ` · ${REVIEW_WORD[pr.rv]}` : ""} · ${{
+export const prTip = (pr) => `PR #${pr.n}${REVIEW_WORD[pr.rv] ? ` · ${pr.ra && pr.rv === "wait" ? "waiting for re-review" : REVIEW_WORD[pr.rv]}` : ""} · ${{
   fail: ["checks failing", pr.ch && "changes requested or open review threads", pr.cp && "Copilot: open High/Medium threads", pr.cf && "conflicts with the base branch", pr.nm && `label "${pr.nm}"`]
     .filter((x, i) => i > 0 ? x : pr.c === "fail").join(" · "),
   pending: pr.c === "pending" ? "checks running" : "checks passed · waiting for Copilot's review",
@@ -253,15 +253,15 @@ export async function refreshPrs(st, places, exec, alive) {
     try {
       const prs = {};
       // s: the pill's state (prStateColor). ch: changes requested or a person's review thread still open; cp: Copilot's open High/Medium threads; cf: a conflict;
-      // nm: the "not for merge" label's name, else ""; dr: a draft; rd: the approvers' logins; rv: reviewState's state (REVIEW_ICON).
+      // nm: the "not for merge" label's name, else ""; dr: a draft; rd: the approvers' logins; rv: reviewState's state (REVIEW_ICON), ra: its again.
       for (const pr of list) {
         const c = CHECKS[pr.statusCheckRollup[0]?.state] ?? "none", cpLevel = copilotBadge(pr, pr.cpUrls).level, ap = approval(pr);
-        const ch = ap === "changes" || pr.humanOpen > 0, cp = cpLevel === "high", cf = pr.mergeable === "CONFLICTING", dr = Boolean(pr.isDraft);
+        const ch = ap === "changes" || pr.humanOpen > 0, cp = cpLevel === "high", cf = pr.mergeable === "CONFLICTING", dr = Boolean(pr.isDraft), rs = reviewState(pr);
         const by = (pr.reviews ?? []).filter((v) => v.state === "APPROVED" && !isCopilot(v.author)).map((v) => v.author?.login).filter(Boolean);
         const nm = pr.labels.find((l) => /not[ -]for[ -]merge/i.test(l.name))?.name ?? "";
         const s = c === "fail" || ch || cp || cf || nm ? "fail" : dr || c === "none" ? "none" : c === "pending" || !(cpLevel === "ok" || cpLevel === "low") ? "pending"
           : ap === "approved" ? "ready" : "review";
-        prs[pr.headRefName] = { n: pr.number, c, s, ch, cp, cf, nm, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "", rv: dr && reviewState(pr).state === "none" ? "" : reviewState(pr).state };
+        prs[pr.headRefName] = { n: pr.number, c, s, ch, cp, cf, nm, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "", rv: dr && rs.state === "none" ? "" : rs.state, ra: rs.again };
       }
       r.prs = prs;
       // From when gh started, with slack so the 30 s tick lands on the mark; a PR on a candidate branch is checked every 60 s, none every 5 min.
