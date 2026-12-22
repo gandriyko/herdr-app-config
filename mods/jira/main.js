@@ -152,8 +152,9 @@ const REMOTES_MAX = 50;
 // Every key-like word of the title and head branch ("DA-123: …", "feature/DA-123-…"), upper-cased. Words that are no
 // issue key (UTF-8) match no issue, so they cost nothing.
 const prKeys = (pr) => new Set([...`${pr.title ?? ""} ${pr.headRefName ?? ""}`.matchAll(/[A-Za-z][A-Za-z0-9_]*-\d+/g)].map((m) => m[0].toUpperCase()));
-// Whether an upper-cased text names the issue key as a whole (DA-2049 is not in DA-20493).
-const mentions = (text, key) => new RegExp(`(^|[^A-Z0-9])${key}(?!\\d)`).test(text);
+// Whether a line of an upper-cased text starts with the issue key as a whole (DA-2049 is not in DA-20493), after any
+// marks ("✳ DA-1: …"). Not anywhere in it: "Search by URL DA-1" only mentions the issue, that agent isn't on it.
+const mentions = (text, key) => new RegExp(`^[^\\p{L}\\p{N}]*${key}(?!\\d)`, "mu").test(text);
 const repoName = (url) => /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
 // A saved JSON list of strings, or [] (missing or broken).
 const parseList = (text) => {
@@ -315,7 +316,7 @@ export default class Jira extends View {
     return out;
   }
 
-  // The agent already working on the issue in any space: one whose tab name or title names the key (a session jira
+  // The agent already working on the issue in any space: one whose tab name or title starts with the key (a session jira
   // starts or resumes is named "<key> <title>"), the latest active one; on `branch` first when given (a PR's go-to).
   // Null when none: then the Start session dialog asks what to do.
   agentFor(issueKey, branch = null) {
