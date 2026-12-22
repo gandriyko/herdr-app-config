@@ -130,6 +130,13 @@ fn cut(s: &str, max: usize) -> String {
     out
 }
 
+/// Whether the (shortened) branch goes in the name. An agent's topic says enough
+/// by itself, and a branch in front makes it too long to read: only a ticket
+/// key, which is short, stays there.
+fn keeps_branch(agent: bool, activity: &str, branch: &str) -> bool {
+    !agent || activity.is_empty() || git::starts_with_key(branch)
+}
+
 /// The name for a tab, or None when its pane has nothing to go on yet.
 pub fn name(tab: &Tab, focused: Option<&str>, claude: &mut claude::Reader) -> Option<String> {
     let pane = context_pane(tab, focused)?;
@@ -166,7 +173,9 @@ pub fn name(tab: &Tab, focused: Option<&str>, claude: &mut claude::Reader) -> Op
     // branch's key in front would be a second, maybe other, task.
     let branch = git::branch(dir)
         .filter(|_| !git::starts_with_key(&activity))
-        .map(|b| cut(&git::short(&b), MAX_BRANCH));
+        .map(|b| git::short(&b))
+        .filter(|b| keeps_branch(pane.app.is_some(), &activity, b))
+        .map(|b| cut(&b, MAX_BRANCH));
     // The folder names a tab only when nothing else does: with an activity it is
     // noise (every tab of one project would start with it).
     let folder = if activity.is_empty() { folder } else { String::new() };
@@ -237,6 +246,14 @@ mod tests {
         assert_eq!(program(&pane(None, "", "ssh", &["ssh", "-p", "22", "me@prod-01"])), "ssh › prod-01");
         assert_eq!(program(&pane(None, "", "cargo", &["cargo", "build", "--release"])), "cargo › build");
         assert_eq!(program(&pane(None, "", "zsh", &["-zsh"])), "");
+    }
+
+    #[test]
+    fn agent_branches() {
+        assert!(!keeps_branch(true, "Fix login", "upgrade-django-5.2"));
+        assert!(keeps_branch(true, "Fix login", "MC-13675"));
+        assert!(keeps_branch(true, "", "upgrade-django-5.2"));
+        assert!(keeps_branch(false, "nvim › a.rs", "upgrade-django-5.2"));
     }
 
     #[test]
