@@ -7,9 +7,13 @@ Herdr's and rewritten on every start). Read them before writing or changing a mo
 
 # Commit and push
 
-Work here goes straight to `main`. When a change is finished and `herdr-app check` passes for every
-changed mod, commit it and push to `main` without asking. Commit only your own changes: other
-sessions often leave uncommitted files in the same tree. The report names the commit and the push.
+**Never commit or push here without asking first.** This overrides "Commit, push and Copilot without
+asking" in the user's global `~/.claude/CLAUDE.md`. When a change is finished and `herdr-app check`
+passes for every changed mod, leave it uncommitted, name the changed files and the proposed commit
+message, and ask. Commit and push only after a yes; a yes covers that change only, not later ones.
+
+Work here goes straight to `main`, no branch or PR. Commit only your own changes: other sessions often
+leave uncommitted files in the same tree. After the yes, the report names the commit and the push.
 
 # Skills
 
