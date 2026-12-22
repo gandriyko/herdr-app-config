@@ -20,7 +20,11 @@ const TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens"
 const MINE_JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY rank ASC";
 // The saved project keys: "DA, OPS" → ["DA", "OPS"].
 const projectKeys = (text) => (text ?? "").split(",").map((p) => p.trim()).filter(Boolean);
-const backlogJql = (keys) => `project in (${keys.map((k) => `"${k}"`).join(", ")}) AND sprint is EMPTY AND statusCategory != Done ORDER BY rank ASC`;
+// The search text, lower-cased; a pasted issue URL (/browse/DA-1, /issues/DA-1, ?selectedIssue=DA-1) becomes its key.
+const queryOf = (text) => { const q = text.trim().toLowerCase(); return /(?:\/browse\/|\/issues\/|[?&]selectedissue=)([a-z][a-z0-9_]*-\d+)/.exec(q)?.[1] ?? q; };
+// A search refreshes past the caches at most this often (a click on Refresh counts too).
+const SEARCH_REFRESH_MS = 5 * 60 * 1000;
+const backlogJql =(keys) => `project in (${keys.map((k) => `"${k}"`).join(", ")}) AND sprint is EMPTY AND statusCategory != Done ORDER BY rank ASC`;
 const SERVICE = "herdr-jira";
 const SETTINGS = "jira.settings";
 // In progress first, then to do (in a sprint group, and the order of status groups).
@@ -181,8 +185,12 @@ export default class Jira extends View {
     this.current = localStorage.getItem("current") === "1";
     this.statuses = new Set(parseList(localStorage.getItem("statuses")));
     this.filterOpen = false;
-    this.search = InputState.new({ placeholder: "Search by key or title" });
-    this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); cx.notify(); });
+    this.search = InputState.new({ placeholder: "Search by key, title or URL" });
+    this.search.on("change", (_e, cx) => {
+      this.query = queryOf(this.search.value());
+      if (this.query && Date.now() - (this.forcedAt ?? 0) >= SEARCH_REFRESH_MS) this.refresh(cx, true);
+      cx.notify();
+    });
     // Auto-sync is off until switched on (jira.auto = "1"); the list loads once on open either way.
     this.auto = (() => { try { return localStorage.getItem("jira.auto") === "1"; } catch { return false; } })();
     // PRs: repo key -> (issue key -> [PR rows]) for the repos of every space; prIndex merges them by issue key (what rows
@@ -360,8 +368,9 @@ export default class Jira extends View {
     });
   }
 
-  // `force` (the Refresh button): PRs past gh's cache (see loadPrs); Jira itself is always asked.
+  // `force` (the Refresh button, a search): PRs past gh's cache (see loadPrs); Jira itself is always asked.
   refresh(cx, force = false) {
+    if (force) this.forcedAt = Date.now();
     this.loadPrs(cx, force);
     // Herdr's fetch has no timeout or abort: a request that hangs would keep `loading` (and so every
     // refresh) blocked for good. After 2 minutes a new one may start; the hung one's finally leaves it be.
