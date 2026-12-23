@@ -33,6 +33,7 @@ when one of them is absent.
 | [session-start](session-start/MOD.md) | Start session dialog (opened by jira and prs): an agent on a task in a new worktree or here, as a new session or a past one resumed. |
 | [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, Claude Code and Codex subscription limits, a keep-awake button and a command-palette hint. |
 | [tabs-copy](tabs-copy/MOD.md) | Top tab bar with space tabs, hidden-tab counts, side-panel toggle buttons and window controls. |
+| [toast-copy](toast-copy/MOD.md) | Notifications (clone of toast) where Herdr's "agent finished" note and its sound are switches in Settings > Look, on by default. |
 | [wb-ai](wb-ai/MOD.md) | AI model registry and per-project settings window used to generate commit messages, reviews and MR descriptions. |
 | [wb-diff](wb-diff/MOD.md) | Diff viewer (side by side or unified) with syntax highlighting that scrolls through all changed files in one tab, with ⌘F find. |
 

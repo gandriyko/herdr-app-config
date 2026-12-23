@@ -5,12 +5,25 @@
     "version": "0.1.13"
   },
   "type": "row",
+  "toast": "toast-copy",
   "options": {
     "auto_title": {
       "kind": "switch",
       "label": "Auto Title",
       "description": "Name tabs from what they are doing: agent topic, editor file, git branch, folder. While on, a background service (launchd) runs at login.",
       "default": false
+    },
+    "finished_toasts": {
+      "kind": "switch",
+      "label": "Agent finished notifications",
+      "description": "Show a notification when an agent finishes while you aren't looking at it.",
+      "default": true
+    },
+    "finished_sound": {
+      "kind": "switch",
+      "label": "Agent finished sound",
+      "description": "Play a sound when an agent finishes while you aren't looking at it. Needs Play sounds on in Alerts.",
+      "default": true
     }
   },
   "children": [
