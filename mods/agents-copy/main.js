@@ -13,7 +13,7 @@ import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
-import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
+import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
 
 function find(node, id) {
@@ -769,7 +769,7 @@ export default class Agents extends View {
       // The colour is the state (prStateColor: red, yellow, blue, green, grey); the tooltip says why (prTip).
       return chip(`pr-${a.address}`, prStateColor(t, pr.s), prTip(pr),
         () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
-        .child(pr.nm ? `#${pr.n} · ${pr.nm}` : `#${pr.n}`)
+        .child(prText(pr))
         .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none())) // CI pending: the yellow colour says it, no icon
         // Who reviews (REVIEW_ICON): approved ✓, a request waiting, nobody asked.
         .when(Boolean(REVIEW_ICON[pr.rv]), (el) => el.child(svg(`mods/agents-copy/${REVIEW_ICON[pr.rv]}.svg`).size(10).flex_none()));

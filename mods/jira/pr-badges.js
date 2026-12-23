@@ -101,6 +101,15 @@ export async function openPrs(repo, cwd, on, ttl = CACHE) {
   return { viewer, prs };
 }
 
+// The 100 newest-updated merged PRs of a repo as [{ number, headRefName }], newest first (1 point). Always past the
+// cache: it is asked right after a PR left the open list, and an answer from before the merge would lose it.
+// ponytail: a PR merged more than 100 merges ago isn't found; ask by headRefName per branch if that matters.
+const MERGED_QUERY = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:MERGED,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number headRefName}}}}`;
+export async function mergedPrs(repo, cwd, on) {
+  const [owner, name] = repo.split("/");
+  return (await gql(MERGED_QUERY, owner, name, cwd, on, FORCE)).repository?.pullRequests.nodes ?? [];
+}
+
 // The list's Copilot badge, worked out once per poll: "high" = an open Copilot thread that is High or Medium (or of
 // unknown severity), "low" = only Low ones open, "ok" = reviewed and none open, else copilot()'s "asked" / "".
 // Severity comes from Copilot's overview reviews in `pr.reviews`, matched by thread URL (with latestReviews only the
