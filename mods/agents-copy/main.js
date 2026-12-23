@@ -11,7 +11,7 @@ import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
@@ -869,7 +869,7 @@ export default class Agents extends View {
       const { head, report } = headline({
         tab: tabInfo?.named ? tabInfo.name ?? "" : "",
         text: reportText(term?.report) || reportText(a.title),
-        prog, progKey: a.program?.key, jiraKey,
+        prog, progKey: a.program?.key, jiraKey, summary: jiraSummary(jiraKey),
       });
       const lead = head || prog || label(a);
       // Without a space header above (priority, pinned) the space goes on the bottom row.

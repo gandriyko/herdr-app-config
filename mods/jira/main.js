@@ -41,6 +41,8 @@ const NAME_ORDER = ["to do", "todo", "open", "reopen", "re-open", "selected for 
 const timeOf = (text) => Date.parse((text ?? "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) || 0;
 // The picked sort; Jira's rank (board) order unless a date was picked.
 const sortOf = (s) => (s.sort === "updated" || s.sort === "created" ? s.sort : "rank");
+// An issue as `jira.statuses` shares it (shareStatuses).
+const sharedStatus = (i) => ({ name: i.fields.status.name, cat: i.fields.status.statusCategory?.key ?? "", summary: (i.fields.summary ?? "").slice(0, 120) });
 // The created date as "today" / "5d ago".
 const daysAgo = (text) => { const d = Math.floor((Date.now() - timeOf(text)) / 86400000); return d < 1 ? "today" : `${d}d ago`; };
 
@@ -480,12 +482,12 @@ export default class Jira extends View {
     } catch {}
   }
 
-  // contract: `jira.statuses` = { [key]: { name, cat } } (cat: Jira's statusCategory key) of the loaded issues (mine and
-  // the backlogs, ≤ 200), for other mods' Jira pills (agents-copy, agents-board). Written only when it changed, so
-  // several copies of the panel don't rewrite it.
+  // contract: `jira.statuses` = { [key]: { name, cat, summary } } (cat: Jira's statusCategory key; summary: the first
+  // 120 characters) of the loaded issues (mine and the backlogs, ≤ 200), for other mods' Jira pills and card names
+  // (agents-copy, agents-board). Written only when it changed, so several copies of the panel don't rewrite it.
   shareStatuses() {
     const st = { ...this.others };
-    for (const i of [...this.mine, ...this.backlog]) if (i.fields?.status?.name) st[i.key] = { name: i.fields.status.name, cat: i.fields.status.statusCategory?.key ?? "" };
+    for (const i of [...this.mine, ...this.backlog]) if (i.fields?.status?.name) st[i.key] = sharedStatus(i);
     if (JSON.stringify(st) !== JSON.stringify(shared("jira.statuses") ?? {})) setShared("jira.statuses", st);
   }
 
@@ -511,9 +513,9 @@ export default class Jira extends View {
       try {
         const creds = await credentials(), s = this.settings();
         if (!creds || !s.site) return;
-        const r = await jira(s.base ?? s.site, creds.auth, "/rest/api/3/issue/bulkfetch", { issueIdsOrKeys: keys, fields: ["status"] });
+        const r = await jira(s.base ?? s.site, creds.auth, "/rest/api/3/issue/bulkfetch", { issueIdsOrKeys: keys, fields: ["status", "summary"] });
         const others = {};
-        for (const i of r.issues ?? []) if (i.fields?.status?.name) others[i.key] = { name: i.fields.status.name, cat: i.fields.status.statusCategory?.key ?? "" };
+        for (const i of r.issues ?? []) if (i.fields?.status?.name) others[i.key] = sharedStatus(i);
         this.others = others;
         this.shareStatuses();
       } catch { this.othersAsked = asked; } finally { this.othersBusy = false; }

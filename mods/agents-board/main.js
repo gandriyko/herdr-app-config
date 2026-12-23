@@ -12,7 +12,7 @@ import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prTip } from "./prs.js";
 
@@ -598,7 +598,7 @@ export default class Board extends View {
       const { head, report } = headline({
         tab: tb?.named && !a.paneless ? tb.name ?? "" : "",
         text: reportText(term?.report) || reportText(a.title),
-        prog, progKey: a.program?.key, jiraKey: jira,
+        prog, progKey: a.program?.key, jiraKey: jira, summary: jiraSummary(jira),
       });
       const par = term?.parent ? termBy.get(term.parent) : null;
       const parentAgent = term?.parent ? agentBy.get(term.parent) : null;

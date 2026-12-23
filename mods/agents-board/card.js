@@ -13,8 +13,8 @@ export function shareJiraKeys(mod, keys) {
 }
 
 // A Jira key's status for its pill: { name, color } or null when the jira mod hasn't loaded that issue.
-// contract: `jira.statuses` is written by the jira mod ({ [key]: { name, cat } }, cat: Jira's statusCategory key:
-// new, indeterminate, done), for the issues it loads (mine, project backlogs) and the keys of shareJiraKeys; optional.
+// contract: `jira.statuses` is written by the jira mod ({ [key]: { name, cat, summary } }, cat: Jira's statusCategory
+// key: new, indeterminate, done), for the issues it loads (mine, project backlogs) and the keys of shareJiraKeys; optional.
 // The status colours (status.js, `t` from withStatus): to do grey, in progress yellow, QA / review / test and done
 // green (handed over: the user's work on it is finished).
 export function jiraStatus(t, key) {
@@ -23,6 +23,8 @@ export function jiraStatus(t, key) {
   const color = s.cat === "done" ? t.green : s.cat === "indeterminate" ? (/qa|review|test/i.test(s.name) ? t.green : t.yellow) : t.grey;
   return { name: s.name, color };
 }
+// The issue's summary from the same key, or "": the headline of a card whose name is only the Jira key.
+export const jiraSummary = (key) => (key && shared("jira.statuses")?.[key]?.summary) || "";
 
 // A terminal's status word as a card status: error is blocked, done is idle (a sub-agent reports to its
 // parent, so the parent's done is the news). Other words stay as they are.
