@@ -23,7 +23,9 @@ PhpStorm/Zed-style diff in a main-area tab. It loads `git diff` for every file i
 - gpui-kit.d.ts, jsconfig.json: editor typings.
 
 ## Settings and data
-localStorage keys `wb-diff.wrap` ("1" when line wrap is on; the old `wrap` key is read once as a fallback) `wb-diff.layout` ("unified", the default, or "split") and `wb-diff.mode` ("diff", the default: hunks only, or "file": whole files). Reads the shared request `wb.diff.request` `{ root, on, path, against, status, fresh, commit, files, space, ts }`, where `files` is an optional list of `[path, status, fresh, add, del]` (without it only `path` is shown); first open gets it through props.
+Layout option `wrap_lines` (switch in Settings > Look, optional; shared with files-copy): line wrap for new and open tabs; the toolbar button then changes its own tab only.
+
+localStorage keys `wb-diff.wrap` ("1" when line wrap is on, used only without the option; the old `wrap` key is read once as a fallback), `wb-diff.layout` ("unified", the default, or "split") and `wb-diff.mode` ("diff", the default: hunks only, or "file": whole files). Reads the shared request `wb.diff.request` `{ root, on, path, against, status, fresh, commit, files, space, ts }`, where `files` is an optional list of `[path, status, fresh, add, del]` (without it only `path` is shown); first open gets it through props.
 
 ## Notes
 No polling: render() notices a newer `wb.diff.request` (shared state changes rerun it) and schedules the load with a one-shot timer. `wb.diff.request` is a documented contract with changes-copy and files-copy (writers); optional where read, works without a request (shows nothing). Caps: 300 files, 20000 lines per file, 100000 lines in all (files past it show a note); git calls time out at 60 s. File texts read for revealing are dropped on the next load. Esc closes the tab.

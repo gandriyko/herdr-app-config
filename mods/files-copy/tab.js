@@ -2,7 +2,7 @@
 // init, render and close to it). Go to definition runs the jedi script GOTO.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Editor, Input, InputState, EditorState } from "gpui-base";
-import { spaces, panes, exec, readTextFile, writeTextFile, theme, settings, window, run, shared, setShared, props, openOverlay } from "herdr";
+import { spaces, panes, exec, readTextFile, writeTextFile, theme, settings, window, run, shared, setShared, props, openOverlay, layoutOptions } from "herdr";
 import { languageFor, nextOpen, editorHighlight, editorSyntax } from "./highlight.js";
 import { Markdown, mdVisible, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
@@ -50,6 +50,9 @@ const RASTER = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 // ---- find in the tab (FIND_CAP, findRegex, findAll: ./find.js) ----
 
+// The layout option `auto_save` (Settings > Look); without it the header has its own Auto-save button.
+const autoSaveOption = () => layoutOptions()?.auto_save;
+
 export class FileTab {
   constructor(p, cx) {
     this.changed = Date.now(); // renames and deletes (fileops.js) newer than this are still to be applied
@@ -67,8 +70,10 @@ export class FileTab {
     this.gotoInput.on("submit", (_e, cx) => this.goLine(cx));
     this.confirmRevert = false; this.autoGen = 0; this.checking = false;
     try { this.autosave = localStorage.getItem("files-copy.autosave") === "1"; } catch { this.autosave = false; }
-    // Line wrap, in the view and the editor; unwrapped, both scroll sideways.
-    try { this.wrap = localStorage.getItem("files-copy.wrap") === "1"; } catch { this.wrap = false; }
+    // Line wrap, in the view and the editor; unwrapped, both scroll sideways. The layout option `wrap_lines` is where a tab
+    // starts, and the header button then changes this tab only; without the option the button's choice is remembered.
+    this.wrapOption = layoutOptions()?.wrap_lines;
+    try { this.wrap = this.wrapOption ?? localStorage.getItem("files-copy.wrap") === "1"; } catch { this.wrap = false; }
     // Ctrl-F in the editor (⌘F stays the app's terminal search): the editor's own binding for it (and its automatic
     // marking of the selection's hits) would otherwise take the key, so it is bound here in the editor's context, deeper
     // than this tab; the action reaches this tab's root, and elsewhere nothing handles it.
@@ -294,7 +299,7 @@ export class FileTab {
       if (dirty !== this.dirty) { this.dirty = dirty; if (dirty) this.status = null; cx.notify(); }
       if (this.find.open && this.find.q && this.findMode() === "editor") this.runFind(cx, false);
       // Auto-save: 1.5 s after the last edit.
-      if (this.autosave && dirty) { const g = ++this.autoGen; cx.timer.after(1500, acx => { if (g === this.autoGen && this.dirty && this.code) this.save(acx); }); }
+      if ((autoSaveOption() ?? this.autosave) && dirty) { const g = ++this.autoGen; cx.timer.after(1500, acx => { if (g === this.autoGen && this.dirty && this.code) this.save(acx); }); }
     });
     if (focus) this.code.focus();
   }
@@ -498,12 +503,17 @@ export class FileTab {
   }
 
   // The view keeps the line at its top.
-  toggleWrap(cx) {
+  setWrap(on) {
     const view = !this.code && this.lines && this.gutter ? this.layout() : null;
     const top = view?.n ? view.at(Math.min(view.n - 1, Math.floor(this.scrollY / ROW))).line : null;
-    this.wrap = !this.wrap; try { localStorage.setItem("files-copy.wrap", this.wrap ? "1" : "0"); } catch {}
-    this.code?.set_soft_wrap(this.wrap);
+    this.wrap = on;
+    this.code?.set_soft_wrap(on);
     if (top !== null) { this.scrollX = 0; this.scrollY = this.layout().row(top, 0) * ROW; }
+  }
+
+  toggleWrap(cx) {
+    this.setWrap(!this.wrap);
+    if (this.wrapOption === undefined) try { localStorage.setItem("files-copy.wrap", this.wrap ? "1" : "0"); } catch {}
     cx.notify();
   }
 
@@ -934,7 +944,7 @@ export class FileTab {
         .when(Boolean(this.findMode()), el => el.child(button("files-find-toggle", "search", "Find in file (⌘F)", cx => this.find.open ? this.closeFind(cx) : this.openFind(cx), this.find.open)))
         .when(this.dirty, el => el.child(button("files-revert", "undo", this.confirmRevert ? "Click again to discard the edits" : "Revert: drop the edits and load the file from disk (click twice)",
           cx => this.revert(cx), this.confirmRevert, this.confirmRevert ? t.ansi1 : null)))
-        .when(Boolean(this.code) && this.editable, el => el.child(button("files-auto", "clock", this.autosave ? "Auto-save on: saves 1.5 s after the last edit" : "Auto-save off (click to save 1.5 s after the last edit)",
+        .when(Boolean(this.code) && this.editable && autoSaveOption() === undefined, el => el.child(button("files-auto", "clock", this.autosave ? "Auto-save on: saves 1.5 s after the last edit" : "Auto-save off (click to save 1.5 s after the last edit)",
           cx => { this.autosave = !this.autosave; try { localStorage.setItem("files-copy.autosave", this.autosave ? "1" : "0"); } catch {} if (this.autosave && this.dirty) this.save(cx); cx.notify(); }, this.autosave)))
         .when(Boolean(this.code || this.lines) && !this.preview && !this.raster, el => el.child(button("files-wrap", "wrap", this.wrap ? "Line wrap on (click to scroll long lines sideways)" : "Wrap long lines",
           cx => this.toggleWrap(cx), this.wrap)))
@@ -973,6 +983,8 @@ export class FileTab {
     const themeKey = [t.foreground, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join();
     if (themeKey !== this.themeKey) { this.themeKey = themeKey; this.spans = []; }
     this.retitle(this.tabChanges(), cx); this.pickRequest(cx); this.pickNav(cx);
+    const wrap = layoutOptions()?.wrap_lines;
+    if (wrap !== this.wrapOption) { this.wrapOption = wrap; if (wrap !== undefined && wrap !== this.wrap) this.setWrap(wrap); }
     return this.renderTab(t, cx);
   }
 

@@ -9,7 +9,7 @@ import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { scrollbar, follow } from "./scrollbar.js";
-import { props, shared, setShared, spaces, panes, theme, settings, exec, readTextFile, run, notify, appHome } from "herdr";
+import { props, shared, setShared, spaces, panes, theme, settings, exec, readTextFile, run, notify, appHome, layoutOptions } from "herdr";
 
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "core.quotepath=false"];
 // The code's text size is the terminal font size (settings().font_size, as Herdr's Changes uses); ROW is a code line's
@@ -196,7 +196,9 @@ export default class DiffView extends View {
     // Remembered: hunks or whole files, wrap long lines (rows get as tall as they need, `cols` characters a line) and the layout.
     this.wrap = false; this.layout = "unified";
     try {
-      this.wrap = (localStorage.getItem("wb-diff.wrap") ?? localStorage.getItem("wrap")) === "1";
+      // The layout option `wrap_lines` is where a tab starts, and the toolbar button then changes this tab only.
+      this.wrapOption = layoutOptions()?.wrap_lines;
+      this.wrap = this.wrapOption ?? (localStorage.getItem("wb-diff.wrap") ?? localStorage.getItem("wrap")) === "1";
       if (localStorage.getItem("wb-diff.layout") === "split") this.layout = "split";
       if (localStorage.getItem("wb-diff.mode") === "file") this.mode = "file";
     } catch {}
@@ -799,6 +801,13 @@ export default class DiffView extends View {
     return h_flex().size_full().px(12).items_center().text_size(11).text_color(t.dim).child(r.text);
   }
 
+  // The row at the top stays there.
+  toggleWrap() {
+    const top = this.indexAt(this.scrollY);
+    this.wrap = !this.wrap;
+    this.scrollY = this.yOf(top);
+  }
+
   render(cx) {
     setFont();
     this.pickRequest(cx); this.pickNav(cx);
@@ -809,6 +818,8 @@ export default class DiffView extends View {
     // Wrapped, a side is as wide as its half of the view (unified: the whole view), in characters.
     const colW = split ? Math.max(200, (this.viewW - 1) / 2) : Math.max(300, this.viewW);
     this.cols = Math.max(10, Math.floor((colW - (split ? 56 : 96)) / CHAR_W));
+    const wrapOption = layoutOptions()?.wrap_lines;
+    if (wrapOption !== this.wrapOption) { this.wrapOption = wrapOption; if (wrapOption !== undefined && wrapOption !== this.wrap) this.toggleWrap(); }
     const g = this.geo(), total = this.totalH(), max = Math.max(0, total - H);
     const off = Math.min(this.scrollY, max);
     const first = this.indexAt(off), n = this.rows.length;
@@ -853,10 +864,8 @@ export default class DiffView extends View {
       cx.notify();
     };
     const toggleWrap = (cx) => {
-      const top = this.indexAt(this.scrollY);
-      this.wrap = !this.wrap;
-      try { localStorage.setItem("wb-diff.wrap", this.wrap ? "1" : "0"); } catch {}
-      this.scrollY = this.yOf(top);
+      this.toggleWrap();
+      if (this.wrapOption === undefined) try { localStorage.setItem("wb-diff.wrap", this.wrap ? "1" : "0"); } catch {}
       cx.notify();
     };
     // A single new, untracked file is one block of added lines: nothing to switch or jump between.

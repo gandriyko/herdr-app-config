@@ -24,6 +24,18 @@
       "label": "Agent finished sound",
       "description": "Play a sound when an agent finishes while you aren't looking at it. Needs Play sounds on in Alerts.",
       "default": true
+    },
+    "auto_save": {
+      "kind": "switch",
+      "label": "Auto-save files",
+      "description": "Save a file edited in the file tab 1.5 s after the last edit.",
+      "default": false
+    },
+    "wrap_lines": {
+      "kind": "switch",
+      "label": "Wrap long lines",
+      "description": "In file and diff tabs. The wrap button in a tab changes that tab only.",
+      "default": false
     }
   },
   "children": [
