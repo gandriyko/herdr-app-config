@@ -31,7 +31,9 @@ export const oneLine = (text) => {
 export const about = (description) => (description ? ` — Task description: ${description}` : "");
 // A new branch's work: in a repo with OpenSpec (an openspec/ folder) a change proposal first, then a stop for review.
 export const workOn = (key, openspec) => openspec
-  ? `Propose an OpenSpec change for ${key} first (the repo's openspec-propose skill or /opsx:propose), then wait for my review: don't write code until I approve it.`
+  ? `Propose an OpenSpec change for ${key} first (the repo's openspec-propose skill or /opsx:propose), then wait for my review: don't write code until I approve it. ` +
+    `Start the message that asks for my review with a short summary of the task itself, in 2-4 plain sentences for someone who hasn't read the ticket ` +
+    `(what is wrong or missing, who it affects, what result is expected), and only after it show the solution the change proposes.`
   : `Work on ${key}.`;
 // A new session's first message on a branch that already has work (a PR's, or one naming the key): read and wait.
 export const readAndWait = ({ key, pr }) =>
