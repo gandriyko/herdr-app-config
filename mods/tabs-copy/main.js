@@ -193,7 +193,7 @@ export default class Tabs extends View {
     const panels = panelsOf(root), enabled = panels.map(([id]) => id);
     this.syncPanel(space, panel, body, enabled);
     // Compact mode (as in sheet-tabs): a narrow row keeps room for the active tab first. Panel buttons
-    // lose their labels, then hide (their key commands still work); a still narrower row squeezes the
+    // (icon only, the name is in the tooltip) hide (their key commands still work); a still narrower row squeezes the
     // active tab (no status, no close button; the name is in its tooltip) and shrinks the paddings.
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const compact = rowWidth - lightsPadding - 10 - (w?.buttons ? 3 * 26 + 9 : 0) - 26 < 90;
@@ -201,11 +201,9 @@ export default class Tabs extends View {
     const captions = w?.buttons ? 3 * captionSize + 9 : 0;
     const tabRoom = rowWidth - lightsPadding - right - captions - 26 - 6;
     // Estimates: 12 px label ~7 px a character; an icon-only button is 30 px; a gap is 3 px.
-    const labelWidths = panels.reduce((sum, [id, label]) => sum + (ICONS.has(id) ? 35 : 16) + 7 * label.length + 3, 0);
     const iconWidths = panels.reduce((sum, [id, label]) => sum + (ICONS.has(id) ? 30 : 16 + 7 * label.length) + 3, 0);
-    const panelLabels = tabRoom >= 110 + labelWidths;
-    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
-    const tabWidth = tabRoom - (panelLabels ? labelWidths : panelIcons ? iconWidths : 0);
+    const panelIcons = tabRoom >= 110 + iconWidths;
+    const tabWidth = tabRoom - (panelIcons ? iconWidths : 0);
     const strip = this.edges.view ?? Infinity; // measured after layout, beside the hidden counts
     const narrowTab = Math.min(tabWidth, strip) < 145;
     const item = (c, i) => {
@@ -239,7 +237,7 @@ export default class Tabs extends View {
     };
     const panelButton = (id, label) => {
       const on = panel && !panel.hidden && body?.active === id;
-      const showLabel = panelLabels || !ICONS.has(id); // a button without an icon keeps its label
+      const showLabel = !ICONS.has(id); // a button without an icon keeps its label
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .accessibility_label(label).when(!showLabel, el => el.tooltip(label))
