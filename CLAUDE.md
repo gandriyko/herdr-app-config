@@ -31,3 +31,8 @@ README, Install step 4, and tell the user to start a new agent session.
 `scripts/herdr-context` and that `~/.claude/settings.json` has its `SessionStart` entry. If either is
 missing, set it up as README, Install step 5 says: keep the other hooks in `settings.json`, and tell
 the user to start a new agent session.
+
+**Mandatory: the task stage hook.** Also check that `~/.claude/settings.json` runs
+`scripts/herdr-stage` on all five events: `SessionStart`, `UserPromptExpansion`, `PreToolUse`,
+`PostToolUse` and `Stop`. Without it the agents' stage chip shows only the pull request steps. If any is
+missing, add it as README, Install step 6 says, keep the other hooks, and tell the user.
