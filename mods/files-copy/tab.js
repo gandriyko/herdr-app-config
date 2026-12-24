@@ -436,8 +436,9 @@ export class FileTab {
   // The triple quote open at the start of line i (a docstring over several lines), worked out once per text.
   openAt(i, lang) {
     if (this.opensOf !== this.lines) {
-      this.opensOf = this.lines; this.opens = [null];
-      for (const l of this.lines) this.opens.push(nextOpen(l, lang, this.opens[this.opens.length - 1]));
+      const opens = [null];
+      for (const l of this.lines) opens.push(nextOpen(l, lang, opens[opens.length - 1]));
+      this.opens = opens; this.opensOf = this.lines; // set last: a render Herdr interrupts must not leave half a list
     }
     return this.opens[i];
   }

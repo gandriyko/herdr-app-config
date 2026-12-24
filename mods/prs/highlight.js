@@ -78,6 +78,8 @@ function closeAt(text, i, q) {
 /** The triple quote still open at the end of `text` (null when none), given the one open at its start. */
 export function nextOpen(text, lang, open = null) {
   if (!lang?.triple) return null;
+  // Most lines hold no triple quote. Walking them all by character took 250 ms on a 4500-line file, over Herdr's render limit.
+  if (!text.includes('"""') && !text.includes("'''")) return open;
   let i = 0;
   if (open) { i = closeAt(text, 0, open); if (i < 0) return open; }
   while (i < text.length) {
