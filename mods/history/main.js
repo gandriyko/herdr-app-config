@@ -120,7 +120,7 @@ async function resume(s) {
   // A removed worktree leaves sessions whose folder is gone (tab.new then fails with "cannot start /bin/zsh"):
   // resume in the main checkout of the active space's repo instead.
   if (folder && !(await ok("test", ["-d", folder]))) {
-    const moved = await mainCheckout();
+    const moved = await mainCheckout(s);
     if (!moved) {
       notify({ title: "Can't resume: folder is gone", body: folder, level: "error" });
       return false;
@@ -145,7 +145,10 @@ async function resume(s) {
   // name given here would read to it as the user's, so the tab stays unnamed.
   const name = layoutOptions()?.auto_title === true ? "" : tabName(s.title);
   const space = await spaceFor(s);
-  run("tab.new", { argv, ...(name ? { name } : {}), ...(folder ? { folder } : {}), ...(space ? { space } : {}) });
+  // The session and its folder are on this computer: with no space here for it and another machine's space shown, a new
+  // space on this computer ("") takes it, never a tab over there.
+  if (!space && awayFromHere()) run("space.new", { machine: "", argv, ...(name ? { tab: name } : {}), ...(folder ? { folder } : {}) });
+  else run("tab.new", { argv, ...(name ? { name } : {}), ...(folder ? { folder } : {}), ...(space ? { space } : {}) });
   // Opened as a dialog (e.g. the jira mod's "Find in history"): the new tab is what the user wanted, so get out of its way.
   if (props()?.overlay) closeOverlay(props().overlay);
   return true;
@@ -221,8 +224,16 @@ async function repoOf(folder) {
   return r?.code === 0 ? r.stdout.trim() : "";
 }
 
-// The active space's repo, its main worktree (the parent of the shared .git dir); else the active folder.
-async function mainCheckout() {
+// Is the shown space on another machine? Sessions are always this computer's.
+const awayFromHere = () => Boolean(spaces().find((p) => p.active)?.machine);
+
+// The active space's repo, its main worktree (the parent of the shared .git dir); else the active folder. With another
+// machine's space shown, its paths mean nothing here: the session's own repo, if it is still there.
+async function mainCheckout(s) {
+  if (awayFromHere()) {
+    const main = s.repo?.endsWith("/.git") ? s.repo.slice(0, -5) : null;
+    return main && (await ok("test", ["-d", main])) ? main : null;
+  }
   const at = place();
   if (!at) return null;
   const git = await repoOf(at);
@@ -230,7 +241,7 @@ async function mainCheckout() {
 }
 
 // The space a session belongs to: the active one when it works in the session's repo (or folder), else the first
-// local space that does; null (tab.new's default, the active space) when none. Runs only on Resume.
+// local space that does; null when none (then the active space, or a new one here when that is on another machine). Runs only on Resume.
 // ponytail: one git call per local space folder; fine for tens of spaces.
 async function spaceFor(s) {
   const all = spaces().filter((p) => !p.machine), ps = panes();

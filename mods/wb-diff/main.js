@@ -9,6 +9,7 @@ import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { scrollbar, follow } from "./scrollbar.js";
+import { firstRequest } from "./tab-request.js";
 import { props, shared, setShared, spaces, panes, theme, settings, exec, readTextFile, run, notify, appHome, layoutOptions } from "herdr";
 
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-c", "core.quotepath=false"];
@@ -188,7 +189,8 @@ export default class DiffView extends View {
 
   init(_props, cx) {
     // contract: wb.diff.request is written by changes-copy; optional, falls back to null (nothing shown) when missing
-    this.req = props()?.path ? props() : shared("wb.diff.request") ?? null;
+    const own = props()?.path ? firstRequest(props(), shared("wb.diff.request"), spaces()) : null;
+    this.req = own ?? shared("wb.diff.request") ?? null;
     this.mode = "diff"; // "diff": hunks with context; "file": whole files, changes highlighted
     this.files = []; this.rows = []; this.heads = []; this.targets = []; this.scrollY = 0; this.viewH = 400;
     // Paths of files folded to their header (not remembered across tabs; pruned to the shown files on load).
@@ -222,7 +224,7 @@ export default class DiffView extends View {
     cx.timer.after(300, () => { if (this.shownTab()) this.handle.focus(); });
     // A copy starts the first time it shows, so the active space/tab now are its own.
     const sp = spaces().find((s) => s.active);
-    this.space = props()?.space ?? sp?.id ?? null;
+    this.space = own?.space ?? sp?.id ?? null;
     if (this.req) this.load(this.req, cx);
   }
 

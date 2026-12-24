@@ -1,6 +1,7 @@
 // Cmd-click (Ctrl-click) on a file path in a terminal: a text file opens in the space's file tab, at `path:line:col`
 // when given (a `:12-20` range is selected); a binary one with an extension (pictures, PDF, Office, archives, media)
-// in its macOS app. A ⌘-double-click reveals the file or folder in Finder.
+// in its macOS app. A ⌘-double-click reveals the file or folder in Finder. In a terminal on another machine the path is
+// that machine's: its text files open read-only, the rest isn't opened here.
 import { spaces, exec, window } from "herdr";
 import { openFile } from "./open.js";
 
@@ -9,7 +10,7 @@ const SUFFIX = /(?::(\d+)(?::(\d+))?(?:-(\d+))?|#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:
 const IN_PATH = new RegExp(`${SUFFIX}$`), IN_RAW = new RegExp(`${SUFFIX}\\D*$`);
 
 // "<type>; charset=<enc>": charset=binary for non-text content; an empty file (inode/x-empty) stays text; a missing one has no charset.
-const mimeOf = async path => (await exec("file", ["-b", "--mime", path]).catch(() => null))?.stdout?.trim() ?? "";
+const mimeOf = async (path, on) => (await exec("file", ["-b", "--mime", path], { on, timeout: 10000 }).catch(() => null))?.stdout?.trim() ?? "";
 
 // ⌘-double-click reveals the file in Finder. Herdr gives the handler no modifiers and drops the link under Shift or
 // Option, but it calls the handler for each click: a second click on the same link within DOUBLE ms is the double.
@@ -24,25 +25,34 @@ export async function handleLink({ link, source }) {
   // link.path is null for a path Herdr can't find (or another machine's file): read it from the text then.
   let path = link.path?.replace(IN_PATH, "") ?? link.raw.replace(new RegExp(`(?:${SUFFIX})?[^\\w/]*$`), "");
   if (!path) return "pass";
+  // Never this computer's file for another machine's path: the same path may exist on both.
+  const on = source.machine ?? null;
+  if (on && path.startsWith("~/")) {
+    const home = (await exec("sh", ["-c", 'printf %s "$HOME"'], { on, timeout: 10000 }).catch(() => null))?.stdout;
+    if (!home) return "pass";
+    path = home + path.slice(1);
+  }
   const relative = !path.startsWith("/");
+  if (relative && !source.cwd) return "pass";
   if (relative) path = `${source.cwd}/${path}`;
-  let mime = await mimeOf(path);
+  let mime = await mimeOf(path, on);
   // Agents write paths from a sub-project's root (`erp/x.py` for `dokkaServerBusiness/erp/x.py`): the repo's file
   // whose path ends with it. ponytail: the first of several matches wins.
   if (!mime.includes("charset=") && relative) {
     const tail = path.slice(source.cwd.length + 1);
-    const r = await exec("git", ["ls-files", "--", `:(glob)**/${tail}`], { cwd: source.cwd, timeout: 5000 }).catch(() => null);
+    const r = await exec("git", ["ls-files", "--", `:(glob)**/${tail}`], { cwd: source.cwd, on, timeout: 5000 }).catch(() => null);
     const hit = r?.stdout?.split("\n")[0]?.trim();
-    if (hit) { path = `${source.cwd}/${hit}`; mime = await mimeOf(path); }
+    if (hit) { path = `${source.cwd}/${hit}`; mime = await mimeOf(path, on); }
   }
   // The double's second click: the first one already opened a text file's tab, a binary one waits below.
-  if (double && mime.includes("charset=") && !source.machine && window()?.platform === "macos") {
+  if (double && mime.includes("charset=") && !on && window()?.platform === "macos") {
     await exec("open", ["-R", path]);
     return "handled";
   }
   // Folders and missing files go to Herdr's usual opener.
   if (!mime.includes("charset=") || mime.startsWith("inode/directory")) return "pass";
   if (mime.endsWith("charset=binary") && !mime.startsWith("inode/x-empty")) {
+    if (on) return "pass"; // the apps here can't open another machine's file
     // macOS picks the app by the extension; a binary without one (an executable, a PDF named "invoice") is left to Herdr.
     if (!/\/[^/]*\.[A-Za-z0-9]+$/.test(path)) return "pass";
     // Wait out a second click, so a video doesn't start playing when Finder is wanted. ponytail: +DOUBLE ms per ⌘-click on a binary.
@@ -60,7 +70,7 @@ export async function handleLink({ link, source }) {
   const folder = spaces().find(s => s.id === source.space)?.folder;
   const root = [folder, source.cwd].find(r => r && path.startsWith(r + "/")) ?? path.replace(/\/[^/]*$/, "");
   openFile({
-    space: source.space, root, on: null, path: path.slice(root.length + 1),
+    space: source.space, root, on, path: path.slice(root.length + 1),
     line: line || null, col: col || null, end: end > line ? end : null, ts: Date.now(), from: source.tab,
   });
   return "handled";

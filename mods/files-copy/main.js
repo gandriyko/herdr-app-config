@@ -10,6 +10,7 @@ import { QueryHistory } from "./history.js";
 import { CopyMenu, copyMenu, openExternal } from "./copy.js";
 import { FileDialog, changesSince, moved } from "./fileops.js";
 import { FileTab } from "./tab.js";
+import { firstRequest } from "./tab-request.js";
 
 
 const EXCLUDE = "files-copy.exclude"; // [glob]: names hidden in the tree and the filter
@@ -71,7 +72,7 @@ export default class Files extends View {
     if (p?.fileop) { this.fileDialog = new FileDialog(p, cx); return; } // its Rename / Move to Trash dialog
     this.changed = Date.now(); // renames and deletes (fileops.js) newer than this are still to be applied
     if (p?.unsaved) { this.saving = false; this.saveError = null; return; } // the "Save changes?" dialog
-    if (p?.path) { this.fileTab = new FileTab(p, cx); return; } // the file tab (tab.js)
+    if (p?.path) { this.fileTab = new FileTab(firstRequest(p, shared(REQUEST), spaces()), cx); return; } // the file tab (tab.js)
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     this.hidden = false; try { this.hidden = localStorage.getItem("files-copy.hidden") === "1"; } catch {}
