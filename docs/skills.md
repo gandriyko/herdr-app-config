@@ -48,7 +48,11 @@ request gives the rest once that work is pushed (a `+` after the label). A new e
 | `code-review` (a task only: a label already, or a feature branch) | `review` |
 | `browser-qa`, `ultraqa` (a task only) | `qa` |
 | `git push`, or the end of a turn with nothing uncommitted or unpushed (not after `plan`) | the same with `+` |
+| The end of a turn with uncommitted or unpushed work on a feature branch, with a `+` or no label | `code` |
 | A new session or `/clear` | none |
+
+The hook also sets `stage.dir` (the repo the agent edits, which may not be its session's folder; the push is
+checked there) and `stage.branch` (the branch there: a pull request of another branch doesn't give the step).
 
 Setup: [README, Install step 6](../README.md#install). Another agent sets it by hand:
 `hc label $HC_TERMINAL_ID stage=qa`. Check the rules: `scripts/herdr-stage --test`. Needs `hc`, `jq`.

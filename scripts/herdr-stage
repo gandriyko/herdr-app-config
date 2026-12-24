@@ -1,98 +1,175 @@
 #!/bin/sh
-# Claude Code hook: keeps the terminal's `stage` label (plan | code | review | qa) for the agents' stage pill
-# (lib/stage.js). Events: SessionStart (startup, clear) drops it; PreToolUse Skill and UserPromptExpansion (a typed
-# /skill) set it by the skill's name; PreToolUse Edit|Write turns plan, a pushed step, or nothing on a feature branch
-# into code; PostToolUse Bash (a git push) and Stop add "+" (code+) once the branch's work is all on origin: from then
-# on the pull request says the step. A plan never gets the "+": it waits for the user, pushed or not.
+# Claude Code hook: keeps three labels on the agent's terminal for the agents' stage pill (lib/stage.js):
+#   stage         plan | code | review | qa; with a "+" (code+) once that work is all on origin, so the pull request
+#                 says the step from then on. A plan never gets the "+": it waits for the user, pushed or not.
+#   stage.dir     the repo the agent edits, which may not be the folder its session was opened in
+#   stage.branch  the branch there, so the pill doesn't take the step from another branch's pull request
+# Events: SessionStart (startup, clear) drops them; PreToolUse Skill and UserPromptExpansion (a typed /skill) go by the
+# skill's name; PreToolUse Edit|Write means code; PostToolUse Bash (a git push) and Stop ask git what is pushed, so
+# Stop also sees the files changed through Bash.
 # Prints nothing and always exits 0: it must never block a tool.
-# `herdr-stage --test` checks the rules.
+# `herdr-stage --test` checks the rules, and the whole hook in a throwaway repo.
 
-# next <event> <skill> <edited file> <label now> <branch> -> the new label, "-" to drop it, or nothing.
+# A feature branch is a task; work on a long-lived one is not.
+is_task() { case $1 in "" | main | master | dev | develop | staging | production* | release*) return 1 ;; esac; }
+
+# next <event> <skill> <label now> <branch> <git state> -> the new label, "-" to drop it, or nothing.
 next() {
-  # A feature branch is a task; work on a long-lived one is not.
-  case $5 in "" | main | master | dev | develop | staging | production* | release*) task="" ;; *) task=1 ;; esac
   case $1 in
-    SessionStart) [ -n "$4" ] && echo - ;;
+    SessionStart) [ -n "$3" ] && echo - ;;
     skill)
       case ${2##*:} in
         openspec-propose | propose) echo plan; return ;;
         openspec-apply-change | apply) echo code; return ;;
       esac
       # Other work uses these skills too: only a task (a label already, or a feature branch) gets a stage from them.
-      [ -n "$4$task" ] || return
+      [ -n "$3" ] || is_task "$4" || return
       case ${2##*:} in
         code-review) echo review ;;
         browser-qa | ultraqa) echo qa ;;
       esac ;;
-    edit)
-      case $3 in */openspec/* | */.claude/* | /tmp/* | /private/tmp/*) return ;; esac
-      # Edits during review and QA are their fixes: the stage stays.
-      case $4 in
-        plan | *+) echo code ;;
-        "") [ -z "$task" ] || echo code ;;
+    # Edits during review and QA are their fixes: the stage stays.
+    edit) case $3 in plan | "" | *+) echo code ;; esac ;;
+    push | Stop)
+      case $5,$3 in
+        *,plan | pushed, | pushed,*+) ;;
+        pushed,*) echo "$3+" ;;
+        unfinished, | unfinished,*+) [ "$1" = Stop ] && is_task "$4" && echo code ;;
       esac ;;
-    pushed) case $4 in "" | plan | *+) ;; *) echo "$4+" ;; esac ;;
   esac
+}
+
+# git_state <dir> <branch> <event>: "unfinished" (a changed tracked file, or a commit that is not on origin), "pushed",
+# or nothing (a new branch without work). A push may leave files uncommitted on purpose; at a turn's end they are work.
+git_state() {
+  [ "$3" = push ] || [ -z "$(git -C "$1" status --porcelain -uno 2>/dev/null | head -1)" ] || { echo unfinished; return; }
+  if git -C "$1" rev-parse --verify -q "refs/remotes/origin/$2" >/dev/null; then
+    [ -n "$(git -C "$1" rev-list -n1 "refs/remotes/origin/$2..HEAD" 2>/dev/null)" ] && echo unfinished || echo pushed
+  else
+    [ -z "$(git -C "$1" rev-list -n1 HEAD --not --remotes 2>/dev/null)" ] || echo unfinished
+  fi
 }
 
 if [ "$1" = --test ]; then
   fail=0
-  t() { want=$1; shift; got=$(next "$@"); [ "$got" = "$want" ] || { echo "FAIL next $*: got '$got', want '$want'"; fail=1; }; }
-  t plan skill openspec-propose "" "" main
-  t plan skill opsx:propose "" "" main
-  t code skill openspec-apply-change "" plan DA-1-x
-  t review skill code-review "" code main
-  t review skill code-review "" "" DA-1-x
-  t "" skill code-review "" "" main
-  t qa skill browser-qa "" review main
-  t "" skill human-history "" code DA-1-x
-  t code edit "" /r/a.py plan main
-  t code edit "" /r/a.py "" feature/da-12-x
-  t "" edit "" /r/a.py "" main
-  t "" edit "" /r/openspec/changes/x/tasks.md plan DA-1-x
-  t "" edit "" /r/a.py qa DA-1-x
-  t "" edit "" /r/a.py review DA-1-x
-  t code edit "" /r/a.py "" fix-login
-  t code edit "" /r/a.py code+ DA-1-x
-  t code edit "" /r/a.py qa+ DA-1-x
-  t review skill code-review "" code+ DA-1-x
-  t code+ pushed "" "" code DA-1-x
-  t "" pushed "" "" code+ DA-1-x
-  t "" pushed "" "" plan DA-1-x
-  t "" pushed "" "" "" DA-1-x
-  t - SessionStart "" "" qa main
-  t "" SessionStart "" "" "" main
+  is() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; fail=1; }; }
+  t() { want=$1; shift; is "next $*" "$(next "$@")" "$want"; }
+  t plan skill openspec-propose "" main
+  t plan skill opsx:propose "" main
+  t code skill openspec-apply-change plan DA-1-x
+  t review skill code-review code main
+  t review skill code-review "" DA-1-x
+  t review skill code-review code+ DA-1-x
+  t "" skill code-review "" main
+  t qa skill browser-qa review main
+  t "" skill human-history code DA-1-x
+  t code edit "" plan main
+  t code edit "" "" fix-login
+  t code edit "" qa+ DA-1-x
+  t "" edit "" qa DA-1-x
+  t "" edit "" review DA-1-x
+  t code+ push "" code DA-1-x pushed
+  t "" push "" code DA-1-x unfinished
+  t code+ Stop "" code DA-1-x pushed
+  t "" Stop "" code+ DA-1-x pushed
+  t code Stop "" code+ DA-1-x unfinished
+  t code Stop "" "" DA-1-x unfinished
+  t "" Stop "" "" main unfinished
+  t "" Stop "" "" DA-1-x ""
+  t "" Stop "" qa DA-1-x unfinished
+  t "" Stop "" plan DA-1-x pushed
+  t "" Stop "" plan DA-1-x unfinished
+  t - SessionStart "" qa main
+  t "" SessionStart "" "" main
+
+  # The whole hook with a stand-in `hc` that keeps the labels in a file: session in folder a, work in folder b.
+  command -v jq >/dev/null || { echo "jq is missing"; exit 1; }
+  tmp=$(mktemp -d "$HOME/.cache/herdr-stage.XXXXXX" 2>/dev/null || mktemp -d "$HOME/herdr-stage.XXXXXX") || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir "$tmp/bin"
+  cat >"$tmp/bin/hc" <<'EOF'
+#!/bin/sh
+f=$HC_FAKE
+case $1 in
+  get) cat "$f" ;;
+  label) shift 2; for kv; do jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" 'if $v == "" then del(.labels[$k]) else .labels[$k] = $v end' "$f" >"$f.new" && mv "$f.new" "$f"; done ;;
+esac
+EOF
+  chmod +x "$tmp/bin/hc"
+  export HC_FAKE="$tmp/labels" HC_TERMINAL_ID=t0 PATH="$tmp/bin:$PATH"
+  echo '{"labels":{}}' >"$HC_FAKE"
+  g() { r_=$1; shift; git -C "$tmp/$r_" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+  for r in a b; do
+    git init -q --bare "$tmp/$r.git"; git init -q -b "task-$r" "$tmp/$r"
+    git -C "$tmp/$r" remote add origin "$tmp/$r.git"
+    echo 1 >"$tmp/$r/f"; g $r add f; g $r commit -qm 1; g $r push -q origin "task-$r"
+  done
+  h() { printf '{"hook_event_name":"%s","cwd":"%s","tool_input":%s}' "$2" "$tmp/a" "${3:-null}" | sh "$0"
+    is "$1" "$(jq -r '[.labels.stage, .labels["stage.branch"]] | map(. // "-") | join(" ")' "$HC_FAKE")" "$4"; }
+  push='{"command":"cd ../b && git push"}'
+  h "nothing done" Stop "" "- -"
+  h "edit in another folder" PreToolUse "{\"file_path\":\"$tmp/b/f\"}" "code task-b"
+  echo 2 >"$tmp/b/f"
+  h "uncommitted there" Stop "" "code task-b"
+  g b commit -qam 2
+  h "a command that pushes nothing" PostToolUse '{"command":"git stash push"}' "code task-b"
+  h "committed, not pushed" Stop "" "code task-b"
+  g b push -q origin task-b
+  h "pushed" PostToolUse "$push" "code+ task-b"
+  echo 3 >"$tmp/b/f"
+  h "changed through Bash" Stop "" "code task-b"
+  h "a new session" SessionStart "" "code task-b"
+  printf '{"hook_event_name":"SessionStart","source":"clear"}' | sh "$0"
+  is "clear" "$(cat "$HC_FAKE")" '{"labels":{}}'
   [ $fail = 0 ] && echo ok
   exit $fail
 fi
 
-# Whether the branch's last commit is on origin and, unless $2 is "commits", no tracked file is changed.
-# ponytail: looks at the session's folder; a push of another folder's branch is seen at that folder's own session.
-pushed() {
-  head=$(git -C "$1" rev-parse --verify -q HEAD) && [ "$head" = "$(git -C "$1" rev-parse --verify -q "refs/remotes/origin/$3")" ] || return 1
-  [ "$2" = commits ] || [ -z "$(git -C "$1" status --porcelain -uno 2>/dev/null | head -1)" ]
-}
-
 in=$(cat 2>/dev/null)
 [ -n "${HC_TERMINAL_ID:-}" ] && command -v jq >/dev/null && command -v hc >/dev/null || exit 0
 get() { printf %s "$in" | jq -r "$1 // empty" 2>/dev/null; }
-event=$(get .hook_event_name) skill="" file="" need=""
+branch_of() { git -C "$1" symbolic-ref --quiet --short HEAD 2>/dev/null; }
+event=$(get .hook_event_name) skill="" file=""
 case $event in
   SessionStart) case $(get .source) in startup | clear) ;; *) exit 0 ;; esac ;;
   UserPromptExpansion) event=skill skill=$(get .command_name) ;;
   PreToolUse)
     skill=$(get .tool_input.skill)
-    if [ -n "$skill" ]; then event=skill; else event=edit file=$(get '.tool_input.file_path // .tool_input.notebook_path'); fi ;;
-  # The leftovers of a push may stay uncommitted (a local config); at a turn's end they are unfinished work.
-  PostToolUse) get .tool_input.command | grep -Eq 'git( -C [^ ]+)? push' || exit 0; event=pushed need=commits ;;
-  Stop) event=pushed need=clean ;;
+    if [ -n "$skill" ]; then event=skill; else event=edit file=$(get '.tool_input.file_path // .tool_input.notebook_path'); fi
+    case $file in */openspec/* | */.claude/* | /tmp/* | /private/tmp/*) exit 0 ;; esac ;;
+  PostToolUse) get .tool_input.command | grep -Eq 'git( -C [^ ]+)? push' || exit 0; event=push ;;
+  Stop) ;;
   *) exit 0 ;;
 esac
-now=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -r '.labels.stage // empty' 2>/dev/null)
-cwd=$(get .cwd)
-branch=$(git -C "$cwd" symbolic-ref --quiet --short HEAD 2>/dev/null)
-[ -z "$need" ] || pushed "$cwd" "$need" "$branch" || exit 0
-new=$(next "$event" "$skill" "$file" "$now" "$branch")
-[ "$new" = - ] && new="" || [ -n "$new" ] || exit 0
-[ "$new" = "$now" ] || hc label "$HC_TERMINAL_ID" "stage=$new" >/dev/null 2>&1
+
+labels=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -c '.labels // {}' 2>/dev/null)
+label() { printf %s "$labels" | jq -r --arg k "$1" '.[$k] // empty' 2>/dev/null; }
+now=$(label stage) was=$(label stage.dir) wasBranch=$(label stage.branch)
+
+# Where the work is: the edited file's repo, else the one edited last, else the session's folder.
+# ponytail: one place per terminal; an agent with two tasks at once shows the one it edited last.
+if [ "$event" = edit ]; then
+  d=${file%/*}
+  while [ -n "$d" ] && [ ! -d "$d" ]; do d=${d%/*}; done # a file in a folder that Write is about to make
+  dir=$(git -C "${d:-/}" rev-parse --show-toplevel 2>/dev/null) || exit 0
+  branch=$(branch_of "$dir")
+  # An edit on a long-lived branch is a side job, unless the plan was for it.
+  is_task "$branch" || [ "$now" = plan ] || exit 0
+else
+  dir=$was
+  [ -e "$dir/.git" ] || dir=$(get .cwd)
+  branch=$(branch_of "$dir")
+fi
+
+state=""
+case $event in push | Stop) state=$(git_state "$dir" "$branch" "$event") ;; esac
+new=$(next "$event" "$skill" "$now" "$branch" "$state")
+if [ "$new" = - ]; then
+  hc label "$HC_TERMINAL_ID" stage= stage.dir= stage.branch= >/dev/null 2>&1
+  exit 0
+fi
+new=${new:-$now}
+[ -n "$new" ] || exit 0
+[ "$new|$dir|$branch" = "$now|$was|$wasBranch" ] ||
+  hc label "$HC_TERMINAL_ID" "stage=$new" "stage.dir=$dir" "stage.branch=$branch" >/dev/null 2>&1
 exit 0

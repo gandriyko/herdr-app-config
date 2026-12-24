@@ -611,7 +611,7 @@ export default class Board extends View {
         program: prog,
         sub: term?.parent ? (parentAgent?.tab_name ?? par?.name ?? "") : null,
         pr: prFor(a),
-        stage: stageOf(term?.labels?.stage, a.status, prFor(a)),
+        stage: stageOf(term?.labels, a.status, prFor(a)),
         jira,
         branch: [placeOf.get(a.address)?.branch].find((b) => b && b !== "HEAD") ?? null,
         // The repo's name (its main checkout's folder), so a worktree's space reads as its repo.

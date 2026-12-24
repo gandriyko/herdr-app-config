@@ -692,7 +692,7 @@ export default class Agents extends View {
     // The step of its task the agent is on (stage.js), "5/7 QA"; in a narrow sidebar the number only, so the
     // Jira and PR chips keep their room. No click of its own: a press goes to the card.
     const tight = (find(layout(), "sidebar")?.size?.px ?? Infinity) < 320;
-    const stageFor = (a, pr) => stageOf(termBy.get(a.address)?.labels?.stage, a.status, pr);
+    const stageFor = (a, pr) => stageOf(termBy.get(a.address)?.labels, a.status, pr);
     const stageChip = (a, s) => pill(t[s.color]).id(`stage-${a.address}`).flex_none()
       .tooltip(`Step ${s.n} of ${STAGES} · ${s.name}: ${s.tip}`)
       .child(tight ? `${s.n}/${STAGES}` : `${s.n}/${STAGES} ${s.name}`);
