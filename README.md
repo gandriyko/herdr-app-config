@@ -47,7 +47,16 @@ My [Herdr](https://herdr.dev/app) layout (`my-layout`), mods, themes and agent s
    Codex: the same entry in `~/.codex/hooks.json`, with the command
    `sh ~/.config/herdr-app/scripts/herdr-context`.
 
-6. Optional:
+6. Show each agent's task stage ([Skills, Task stage](docs/skills.md#task-stage)): in
+   `~/.claude/settings.json` add this hook to `SessionStart`, `UserPromptExpansion`, `Stop`,
+   `PreToolUse` (with `"matcher": "Skill|Edit|Write|NotebookEdit"`) and `PostToolUse` (with
+   `"matcher": "Bash"`):
+
+   ```json
+   { "type": "command", "command": "sh ~/.config/herdr-app/scripts/herdr-stage || true", "timeout": 5 }
+   ```
+
+7. Optional:
 
 Nothing is needed in `settings.json`: mods are connected by the layout, not by settings.
 

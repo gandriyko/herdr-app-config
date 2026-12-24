@@ -33,6 +33,26 @@ Setup for Claude Code and Codex: [README, Install step 5](../README.md#install).
 
 Check: start a new agent in Herdr and ask it where it runs.
 
+## Task stage
+
+`agents-copy` and `agents-board` show the step of its task an agent is on (`5/7 QA`). The steps before
+the pull request come from the hc terminal label `stage` (`plan`, `code`, `review`, `qa`); the pull
+request gives the rest once that work is pushed (a `+` after the label). A new edit goes back to `code`.
+`scripts/herdr-stage` is a Claude Code hook that sets the label:
+
+| Event | Label |
+| --- | --- |
+| `openspec-propose`, `opsx:propose` | `plan` |
+| `openspec-apply-change`, `opsx:apply` | `code` |
+| An edit outside `openspec/` and `.claude/`, after `plan`, after a push, or on a feature branch without a label | `code` |
+| `code-review` (a task only: a label already, or a feature branch) | `review` |
+| `browser-qa`, `ultraqa` (a task only) | `qa` |
+| `git push`, or the end of a turn with nothing uncommitted or unpushed (not after `plan`) | the same with `+` |
+| A new session or `/clear` | none |
+
+Setup: [README, Install step 6](../README.md#install). Another agent sets it by hand:
+`hc label $HC_TERMINAL_ID stage=qa`. Check the rules: `scripts/herdr-stage --test`. Needs `hc`, `jq`.
+
 ## Skill list
 
 | Skill | What it does |
