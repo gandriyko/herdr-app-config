@@ -263,12 +263,14 @@ export class FileTab {
     this.preview = false; this.code.focus();
     if (this.find.open) this.runFind(cx, true); else cx.notify();
   }
+  // Right under the header, in the yellow of the search hits, so it is noticed while typing.
   offerRow(t) {
     const btn = (id, label, primary, act) => div().id(id).flex_none().px(10).h(22).flex().items_center().rounded(5).border_1().cursor_pointer()
-      .border_color(primary ? t.accent : t.border).when(primary, el => el.bg(t.accent).text_color(t.background)).hover(s => s.opacity(0.88))
+      .border_color(primary ? t.ansi3 : t.ansi3 + "88").when(primary, el => el.bg(t.ansi3).text_color(t.background).font_semibold()).hover(s => s.opacity(0.88))
       .on_click((_e, cx) => act(cx)).child(label);
-    return h_flex().h(34).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(12)
-      .child(div().flex_1().min_w(0).truncate().child("This view is read-only. Switch to editing?"))
+    return h_flex().h(38).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.ansi3).bg(t.ansi3 + "33").text_size(13)
+      .child(svg("mods/files-copy/square-pen.svg").size(14).flex_none().text_color(t.ansi3))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child("This view is read-only. Switch to editing?"))
       .child(btn("files-offer-edit", "Edit (Enter)", true, cx => this.startEdit(cx)))
       .child(btn("files-offer-hide", "Not now (Esc)", false, cx => { this.offer = false; cx.notify(); }));
   }
@@ -999,6 +1001,7 @@ export class FileTab {
         .child(div().id("files-close").size(26).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
           .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Close")
           .on_click(() => { if (me?.split) run("pane.close", { pane: me.pane }); else { const tab = this.shownTab(); if (tab) run("tab.close", { id: tab, confirmed: true }); } }).child(svg("mods/files-copy/close.svg").size(12))))
+      .when(Boolean(this.offer) && (this.preview || !this.code) && !this.fileError, el => el.child(this.offerRow(t)))
       .when(this.find.open && Boolean(this.findMode()), el => el.child(this.findBar(t)))
       .when(this.gotoOpen && !this.preview && Boolean(this.code || this.lines), el => el.child(this.gotoRow(t)))
       .when(this.replaceOpen && this.find.mode === "editor" && this.editable && !this.preview, el => el.child(this.replaceRow(t)))
@@ -1009,7 +1012,6 @@ export class FileTab {
         : this.code ? this.editorPane(t)
         : this.lines ? this.codeView(t)
         : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…"))
-      .when(Boolean(this.offer) && (this.preview || !this.code) && !this.fileError, el => el.child(this.offerRow(t)))
       .when(Boolean(this.status), el => el.child(div().flex_none().px(14).py(6).border_t(1).border_color(t.border).text_size(11).text_color(t.dim).truncate().child(this.status)));
   }
 
