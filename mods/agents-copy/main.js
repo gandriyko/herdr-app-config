@@ -12,7 +12,6 @@ import { pill } from "./pill.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
-import { STAGES, stageOf } from "./stage.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
@@ -689,23 +688,13 @@ export default class Agents extends View {
       setAgentOrder(order);
     }
 
-    // The step of its task the agent is on (stage.js), "5/7 QA"; in a narrow sidebar the number only, so the
-    // Jira and PR chips keep their room. No click of its own: a press goes to the card.
-    const tight = (find(layout(), "sidebar")?.size?.px ?? Infinity) < 320;
-    const stageFor = (a, pr) => stageOf(termBy.get(a.address)?.labels, a.status, pr);
-    const stageChip = (a, s) => pill(t[s.color]).id(`stage-${a.address}`).flex_none()
-      .tooltip(`Step ${s.n} of ${STAGES} · ${s.name}: ${s.tip}`)
-      .child(tight ? `${s.n}/${STAGES}` : `${s.n}/${STAGES} ${s.name}`);
-
-    // A kept sub-agent's stage, Jira and PR chips (one with a pane is in agents()), or null when it has none.
+    // A kept sub-agent's PR and Jira chips (one with a pane is in agents()), or null when it has none.
     const subChips = (addr) => {
       const a = agentBy.get(addr);
       const pr = a && prFor(a);
       const jiraKey = a && jiraSite ? jiraFor(a) : null;
-      const stage = a && stageFor(a, pr);
-      if (!pr && !jiraKey && !stage) return null;
+      if (!pr && !jiraKey) return null;
       return h_flex().h(16).gap(5).items_center()
-        .when(Boolean(stage), (el) => el.child(stageChip(a, stage)))
         .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
         .when(Boolean(pr), (el) => el.child(prChip(a, pr)));
     };
@@ -875,7 +864,6 @@ export default class Agents extends View {
       const tabInfo = tabs.get(a.tab);
       const prog = a.program?.name ?? "";
       const pr = prFor(a);
-      const stage = stageFor(a, pr);
       const jiraKey = jiraSite ? jiraFor(a) : null;
       // Line 1 and line 2 by one rule (headline.js).
       const { head, report } = headline({
@@ -926,7 +914,6 @@ export default class Agents extends View {
         // The chip row is always there (empty too), so every card is two lines high and the
         // status glyph under the icon has its row.
         bottom: h_flex().h(16).gap(5).items_center()
-          .when(Boolean(stage), (el) => el.child(stageChip(a, stage)))
           .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
           .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
           .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))

@@ -13,7 +13,6 @@ import { pill } from "./pill.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
-import { STAGES, stageOf } from "./stage.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 
@@ -611,7 +610,6 @@ export default class Board extends View {
         program: prog,
         sub: term?.parent ? (parentAgent?.tab_name ?? par?.name ?? "") : null,
         pr: prFor(a),
-        stage: stageOf(term?.labels, a.status, prFor(a)),
         jira,
         branch: [placeOf.get(a.address)?.branch].find((b) => b && b !== "HEAD") ?? null,
         // The repo's name (its main checkout's folder), so a worktree's space reads as its repo.
@@ -800,9 +798,6 @@ export default class Board extends View {
         () => exec("open", [`${jiraSite}/browse/${r.jira}`], { timeout: 10000 }).catch(() => {}))
         .child(div().max_w(170).truncate().child(st ? `${r.jira} · ${st.name}` : r.jira));
     };
-    // The step of its task the agent is on (stage.js), "5/7 QA". No click of its own: a press goes to the card.
-    const stagePill = (r, s) => pill(t[s.color]).id(`stage-${r.a.address}`).flex_none()
-      .tooltip(`Step ${s.n} of ${STAGES} · ${s.name}: ${s.tip}`).child(`${s.n}/${STAGES} ${s.name}`);
     const prPill = (r) => {
       const pr = r.pr;
       const cwd = placeOf.get(r.a.address)?.cwd;
@@ -1064,7 +1059,6 @@ export default class Board extends View {
                     .items_center()
                     .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(waiting ? t.dim : t.foreground).child(a.paneless ? a.name : r.repo || (dropKey(a.space_name ?? "", r.jira) || a.space_name) || r.tabShown || r.program))
                     .when(Boolean(a.space_name && r.tabShown), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(`/ ${r.tabShown}`)))
-                    .when(Boolean(r.stage), (el) => el.child(stagePill(r, r.stage)))
                     .when(Boolean(r.jira), (el) => el.child(jiraPill(r)))
                     .when(Boolean(r.pr), (el) => el.child(prPill(r)))
                     .child(div().flex_1())

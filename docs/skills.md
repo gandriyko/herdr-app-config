@@ -33,50 +33,6 @@ Setup for Claude Code and Codex: [README, Install step 5](../README.md#install).
 
 Check: start a new agent in Herdr and ask it where it runs.
 
-## Task stage
-
-`agents-copy` and `agents-board` show the step of its task an agent is on (`5/7 QA`). The steps before
-the pull request come from the hc terminal label `stage` (`plan`, `code`, `review`, `qa`); the pull
-request gives the rest once that work is pushed (a `+` after the label). A new edit goes back to `code`.
-
-Every chip (the rules are in `lib/stage.js`; change both together):
-
-| Chip | Colour | When |
-| --- | --- | --- |
-| `1/7 Plan` | yellow | the agent writes the plan |
-| `2/7 Approve` | blue | the plan is ready: the agent stopped and waits for your approval |
-| `3/7 Code` | yellow | the agent writes code, or some work is not pushed |
-| `4/7 Review` | yellow | the agent reviews its own diff |
-| `5/7 QA` | yellow | the agent checks the task end to end |
-| `6/7 Copilot` | yellow | Copilot has not reviewed yet, or it is clean and the agent still works |
-| `6/7 Copilot` | red | Copilot left High or Medium threads |
-| `7/7 Mark ready` | blue | Copilot is clean, the PR is still a draft, the agent stopped |
-| `7/7 Human` | blue | the PR waits for a person's review |
-| `7/7 Human` | red | a person asked for changes or left open threads |
-| `7/7 Human` | green | a person approved the PR |
-
-Any step is red while the agent waits for your answer. There is no chip with neither a label nor an open
-PR, or once the PR is merged and no newer work started. A sidebar under 320 px shows the number only.
-
-`scripts/herdr-stage` is a Claude Code hook that sets the label:
-
-| Event | Label |
-| --- | --- |
-| `openspec-propose`, `opsx:propose` | `plan` |
-| `openspec-apply-change`, `opsx:apply` | `code` |
-| An edit outside `openspec/` and `.claude/`, after `plan`, after a push, or on a feature branch without a label | `code` |
-| `code-review` (a task only: a label already, or a feature branch) | `review` |
-| `browser-qa`, `ultraqa` (a task only) | `qa` |
-| `git push`, or the end of a turn with nothing uncommitted or unpushed (not after `plan`) | the same with `+` |
-| The end of a turn with uncommitted or unpushed work on a feature branch, with a `+` or no label | `code` |
-| A new session or `/clear` | none |
-
-The hook also sets `stage.dir` (the repo the agent edits, which may not be its session's folder; the push is
-checked there) and `stage.branch` (the branch there: a pull request of another branch doesn't give the step).
-
-Setup: [README, Install step 6](../README.md#install). Another agent sets it by hand:
-`hc label $HC_TERMINAL_ID stage=qa`. Check the rules: `scripts/herdr-stage --test`. Needs `hc`, `jq`.
-
 ## Skill list
 
 | Skill | What it does |

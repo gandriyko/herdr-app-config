@@ -261,7 +261,7 @@ export async function refreshPrs(st, places, exec, alive) {
     }
     try {
       const prs = {};
-      // b: the head branch (stage.js); s: the pill's state (prStateColor). ch: changes requested or a person's review thread still open; cp: Copilot's open High/Medium threads; cl: copilotBadge's level (stage.js); cf: a conflict;
+      // s: the pill's state (prStateColor). ch: changes requested or a person's review thread still open; cp: Copilot's open High/Medium threads; cf: a conflict;
       // nm: the "not for merge" label's name, else ""; dr: a draft; rd: the approvers' logins; rv: reviewState's state (REVIEW_ICON), ra: its again.
       for (const pr of list) {
         const c = CHECKS[pr.statusCheckRollup[0]?.state] ?? "none", cpLevel = copilotBadge(pr, pr.cpUrls).level, ap = approval(pr);
@@ -270,7 +270,7 @@ export async function refreshPrs(st, places, exec, alive) {
         const nm = pr.labels.find((l) => /not[ -]for[ -]merge/i.test(l.name))?.name ?? "";
         const s = c === "fail" || ch || cp || cf || nm ? "fail" : dr || c === "none" ? "none" : c === "pending" || !(cpLevel === "ok" || cpLevel === "low") ? "pending"
           : ap === "approved" ? "ready" : "review";
-        prs[pr.headRefName] = { n: pr.number, b: pr.headRefName, c, s, ch, cp, cl: cpLevel, cf, nm, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "", rv: dr && rs.state === "none" ? "" : rs.state, ra: rs.again };
+        prs[pr.headRefName] = { n: pr.number, c, s, ch, cp, cf, nm, dr, rd: s === "ready" ? [...new Set(by)].join(", ") || "a reviewer" : "", rv: dr && rs.state === "none" ? "" : rs.state, ra: rs.again };
       }
       // From when gh started, with slack so the 30 s tick lands on the mark; an open PR on a candidate branch is checked every 60 s, none every 5 min.
       const hasKey = (k) => Object.keys(prs).some((b) => keyIn(b, k));
@@ -285,7 +285,7 @@ export async function refreshPrs(st, places, exec, alive) {
         const merged = ask ? await mergedPrs(r.slug, r.cwd, null).catch(() => []) : [];
         if (!alive()) return;
         for (const { number: n, headRefName: b } of [...merged, ...known])
-          if (!prs[b] && (noPr.includes(b) || noKey.some((k) => keyIn(b, k)))) prs[b] = { n, b, c: "none", s: "merged", nm: "", rv: "" };
+          if (!prs[b] && (noPr.includes(b) || noKey.some((k) => keyIn(b, k)))) prs[b] = { n, c: "none", s: "merged", nm: "", rv: "" };
       }
       r.prs = prs;
       r.next = start + (found ? PR_EVERY : NO_PR_EVERY) - 2000;

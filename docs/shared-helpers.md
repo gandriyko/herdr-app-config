@@ -11,4 +11,4 @@ in `lib/` and copied into each mod that has a file of the same name. Edit `lib/<
 | `markdown.js`, `md-*.svg` | `files-copy`, `prs`, `history` |
 | `pr-badges.js` | `prs`, `jira`, `agents-copy`, `agents-board` |
 | `find.js`, `tab-request.js` | `files-copy`, `wb-diff` |
-| `asking.js`, `prs.js`, `card.js`, `headline.js`, `screen.js`, `stage.js`, `waiting.js`, `hourglass.svg` | `agents-copy`, `agents-board` |
+| `asking.js`, `prs.js`, `card.js`, `headline.js`, `screen.js`, `waiting.js`, `hourglass.svg` | `agents-copy`, `agents-board` |
