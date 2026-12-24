@@ -24,8 +24,13 @@ from `git ls-files -co --exclude-standard` (tracked and untracked) plus ignored 
 (`git ls-files -oi --exclude-standard --directory`, so `.env.local`) and the files inside ignored folders (`find`, so
 `tmp/x.py`), except inside `venv*`, `.venv*`, `node_modules`, `.git` and `__pycache__`; or `find` outside git
 (skips node_modules), at most 20,000 files; it is asked again on each refresh while a filter is typed.
-↑/↓ in the input move a highlight over the matching files (wrapping, the list scrolls to it); Enter opens
-the highlighted file, or the first match when none is.
+↓ in the input moves a highlight over the matching files (wrapping at the end, the list scrolls to it), ↑ moves it back, and from
+the first file to the input; Enter opens the highlighted file, or the first match when none is.
+With no file highlighted, ↑ brings back earlier filters, one per press, and ↓ goes to newer ones, then to the text typed before
+them, then into the files. After Enter on an earlier filter ↓ goes straight into its files. The search's query field works the
+same way with its own history. A query is remembered when a file is opened from it, when typing pauses for 1.5 s, or on the
+first ↑ (the last 50 of each). The history belongs to
+the repository: all its worktrees share it, another repository has its own; outside git it belongs to the folder.
 Esc or the × in the input clears the filter and brings back the normal tree.
 
 **Go to File** in Changes returns to the tree, clears the filter, expands the file's parent folders and scrolls the highlighted row into view. Hidden or excluded entries along the selected path are temporarily visible. If the file is outside the current folder, the tree uses the repository root until focus moves to a different folder.
@@ -40,8 +45,8 @@ word, `.*` regular expression (shared by all places, remembered), and Include / 
 included (`.env`, `tmp/`), except inside `node_modules`, `.git`, `__pycache__`, `venv*`, `.venv*`, `.mypy_cache`,
 `.pytest_cache`, `.ruff_cache`, `.tox`, `.next`, the Exclude field and the panel's Exclude masks; binary files and files
 over 1 MB (rg) are skipped. Results: a row per file (name, folder, count) with its hits under it (line number, the line
-with the hit tinted), at most 50 per file and 1,000 in all (said under the list), in a virtual list. ↑/↓ in a field move
-over the hits; Enter in the query or a click opens the file in the space's one file viewer (tab or pane, replacing the file
+with the hit tinted), at most 50 per file and 1,000 in all (said under the list), in a virtual list. ↑/↓ in Include / Exclude move
+over the hits, in the query also through earlier queries (as in the filter above); Enter in the query (it waits for a running search) or a click opens the file in the space's one file viewer (tab or pane, replacing the file
 shown there, so tabs don't pile up), centred on the hit's line, with
 its find row set to the same query and options and that hit current. The last answer stays on screen while a new search
 runs ("Searching…" under it); while shown, it searches again when files change under the folder (watch, local only;
@@ -157,7 +162,7 @@ back and forward through jumps (file and scroll position); a new jump drops the 
 side buttons work only when mapped to ⌘[ / ⌘] (Logi Options+, SteerMouse, BetterTouchTool): the mod API
 reports only the left, right and middle buttons. The view is read-only with a caret: a click places it, drag or Shift+click selects,
 double-click selects a word, triple-click a line; arrows (Shift extends), Home/End, PageUp/PageDown,
-⌘←/⌘→ (line indent/end), ⌘↑/⌘↓ (file start/end) move it; ⌘A selects all and ⌘C copies. Typing changes nothing there: the Edit button switches to the built-in editor with the same caret or selection (⌘-click definitions are off until View). The wheel scrolls. While the pointer is over the view (or a thumb is dragged), a vertical scrollbar shows at the right when the text is taller than the view, and a horizontal one at the bottom when a line is wider (either: drag the thumb, or press beside it to jump); they look like the built-in editor's (square 6 px thumb, 4 px from the edge, the text colour at 35 % opacity, see-through so the text under it stays readable, no track). Other languages have no go-to-definition.
+⌘←/⌘→ (line indent/end), ⌘↑/⌘↓ (file start/end) move it; ⌘A selects all and ⌘C copies. Typing changes nothing there: a typed character (any keyboard layout, not a shortcut) shows a row at the bottom that offers to switch to editing (Enter or its Edit button switches, Esc or Not now hides it; also in rendered Markdown and an SVG's picture); the typed character is not inserted. For a file that can't be edited (another machine's, truncated) the footer says why. The Edit button switches to the built-in editor with the same caret or selection (⌘-click definitions are off until View). The wheel scrolls. While the pointer is over the view (or a thumb is dragged), a vertical scrollbar shows at the right when the text is taller than the view, and a horizontal one at the bottom when a line is wider (either: drag the thumb, or press beside it to jump); they look like the built-in editor's (square 6 px thumb, 4 px from the edge, the text colour at 35 % opacity, see-through so the text under it stays readable, no track). Other languages have no go-to-definition.
 
 ⌘-click (Ctrl-click) on a file path in a terminal opens it in this tab, centred on the line of a `path:line` or `path:line:col` suffix. It gets every local path and asks `file --mime`, so a file without an extension is sorted by its content too: text (SVG included) opens here, binary content with an extension (pictures, PDF, Office files, archives, media) opens in its macOS app (`open`). A binary file without an extension (an executable, a PDF named `invoice`) is left to Herdr's usual opener. Folders, missing files and other machines' files go to Herdr's usual opener. The project root for go-to-definition is the space's folder when the file is in it, else the terminal's folder. A ⌘-double-click (the same link twice within 400 ms) reveals a local file or folder in Finder (`open -R`, macOS): Herdr gives the handler no modifiers and drops the link under ⌘⇧ and ⌘⌥. A text file's tab opens on the first click; a binary file waits 400 ms before `open`, so its app doesn't start on a double.
 
@@ -171,6 +176,7 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - send.svg, duplicate.svg, columns.svg (Show Diff): menu icons.
 - fileops.js: Duplicate, the New, Rename and Move to Trash dialog (`FileDialog`) and the record of those changes. trash.svg: its menu icon.
 - search.js: the panel's search in files (`SearchView`: show/hide/render called by main.js) and its rg/grep output parser.
+- history.js: earlier queries of the filter and the search (`QueryHistory`: save, step older / newer).
 - link.js: the terminal link handler (`handleLink`); mod.json's `link_handlers` rule picks the paths it gets.
 - wraprows.js: the view's screen rows, with and without line wrap.
 - highlight.js: per-line syntax highlighter for the Python view (copy of `lib/highlight.js`; edit it there and run `scripts/sync-lib`).
@@ -190,6 +196,8 @@ double-click selects a word, triple-click a line; arrows (Shift extends), Home/E
 - Shared state `wb.diff.request`: written by Show Diff (the Changes panel's contract with wb-diff, one file).
 - `localStorage` `files-copy.hidden`: "1" when dot files are shown.
 - `localStorage` `files-copy.search`: the search's { case, word, regex }.
+- `localStorage` `files-copy.filter-history`, `files-copy.search-history`: earlier queries ({ repo: [text] }, newest first, at most 50 for each of the last 50 repos;
+  repo = `machine:` + the common git dir, or the folder outside git).
 - Exclude masks: globs on a file or folder name (`*`, `?`), e.g. `__pycache__, *.pyc`; matching files and folders
   (with everything inside) are hidden in the tree and the filter. Typed in the filter options' Exclude field:
   comma- or space-separated masks, applied as typed; Esc closes the section. Kept in shared state

@@ -137,7 +137,7 @@ export class FileTab {
   open(req, cx, at = null) {
     // Unsaved edits are saved before another file replaces them (as IDEs do); a failed save keeps the file open.
     if (this.dirty) { this.save(cx, (ok, acx) => { if (ok) this.open(req, acx, at); }); return; }
-    this.code?.release(); this.code = null; this.req = req; this.fileError = null; this.status = null; this.dirty = false; this.editable = false; this.lang = null;
+    this.code?.release(); this.code = null; this.req = req; this.fileError = null; this.status = null; this.dirty = false; this.editable = false; this.offer = false; this.lang = null;
     // Markdown and SVG open rendered; View shows the text. A search hit or a `path:line` opens the text: only there
     // is the line marked and the very words tinted.
     this.preview = /\.(md|markdown|svg)$/i.test(req.path) && !req.find?.q && !req.line;
@@ -238,8 +238,44 @@ export class FileTab {
     else if (x > this.scrollX + W - CHAR_W) this.scrollX = x - W + 4 * CHAR_W;
   }
 
+  // Typing in a read-only view (View, rendered Markdown, an SVG's picture) shows an offer to switch to the editor;
+  // Enter takes it, Esc hides it. key_char is what the key types in any keyboard layout. True: the key was used here.
+  offerKey(e, cx) {
+    if (this.text === null || this.raster) return false;
+    const m = e.modifiers, combo = m.platform || m.control || m.alt || m.function, k = e.key.toLowerCase();
+    if (this.offer && !combo && (k === "enter" || k === "escape")) {
+      if (k === "enter") this.startEdit(cx); else { this.offer = false; cx.notify(); }
+    } else {
+      const char = e.key_char ?? (k === "space" || [...k].length === 1 ? k : "");
+      if (combo || !char || /[\x00-\x1f\x7f\uf700-\uf8ff]/.test(char)) return false;
+      if (this.editable) { if (!this.offer) { this.offer = true; cx.notify(); } }
+      else {
+        const why = this.req.on ? "Read-only: files on another machine can't be edited here" : "Read-only: the file is too large to edit here";
+        if (this.status !== why) { this.status = why; cx.notify(); }
+      }
+    }
+    cx.stop_propagation();
+    return true;
+  }
+  startEdit(cx) {
+    this.offer = false;
+    if (!this.code) return this.editFile(cx);
+    this.preview = false; this.code.focus();
+    if (this.find.open) this.runFind(cx, true); else cx.notify();
+  }
+  offerRow(t) {
+    const btn = (id, label, primary, act) => div().id(id).flex_none().px(10).h(22).flex().items_center().rounded(5).border_1().cursor_pointer()
+      .border_color(primary ? t.accent : t.border).when(primary, el => el.bg(t.accent).text_color(t.background)).hover(s => s.opacity(0.88))
+      .on_click((_e, cx) => act(cx)).child(label);
+    return h_flex().h(34).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(12)
+      .child(div().flex_1().min_w(0).truncate().child("This view is read-only. Switch to editing?"))
+      .child(btn("files-offer-edit", "Edit (Enter)", true, cx => this.startEdit(cx)))
+      .child(btn("files-offer-hide", "Not now (Esc)", false, cx => { this.offer = false; cx.notify(); }));
+  }
+
   // Read-only keys: caret moves (Shift extends the selection), ⌘A, ⌘C, Ctrl+- back. Nothing edits.
   key(e, cx) {
+    if (this.offerKey(e, cx)) return;
     const m = e.modifiers, k = e.key.toLowerCase(), L = this.lines, n = L.length, { line, col } = this.caret;
     const at = (l, c) => { l = Math.max(0, Math.min(n - 1, l)); return { line: l, col: Math.max(0, Math.min(L[l].length, c)) }; };
     const page = Math.max(1, Math.floor(this.viewH / ROW) - 2);
@@ -627,14 +663,14 @@ export class FileTab {
   mdPane(t, cx) {
     const blocks = this.mdView(this.code ? this.code.value() : this.text, t, cx);
     const hold = this.hold;
-    return v_flex().flex_1().min_w(0).min_h(0).relative()
+    return v_flex().id("files-md-pane").flex_1().min_w(0).min_h(0).relative().track_focus(this.handle).on_key_down((e, cx) => this.offerKey(e, cx))
       .child(div().id("files-md").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.mdScroll).px(24).py(16).text_size(this.md.size).children(blocks))
       .when(hold, el => el.child(div().absolute().inset_0().flex().items_center().justify_center().bg(t.background).text_color(t.dim).child("Loading…")));
   }
   // A picture file, scaled down to the view's width (the view scrolls when it's taller).
   imageView(t, cx) {
     const file = this.fileError ? false : this.md.want(this.full(this.req.path));
-    return div().id("files-img").flex_1().min_h(0).overflow_y_scrollbar().p(16)
+    return div().id("files-img").track_focus(this.handle).on_key_down((e, cx) => this.offerKey(e, cx)).flex_1().min_h(0).overflow_y_scrollbar().p(16)
       .child(file ? image(file).max_w_full() : div().text_color(t.dim).child(this.fileError || (file === null ? "Loading image…" : "Cannot show this image")));
   }
 
@@ -904,7 +940,7 @@ export class FileTab {
     cells.push([hasPreview ? "files-mode-view" : "files-mode-first", "file-text", "View: the read-only text (search hits are tinted here)", !this.preview && !this.code, Boolean(this.lines) || (Boolean(this.code) && !this.dirty),
       cx => { this.preview = false; if (this.code) this.showView(cx); else rerun(cx); }]);
     cells.push(["files-mode-edit", "square-pen", "Edit this file (⌘-click definitions are off while editing)", editing, this.editable,
-      cx => { if (this.code) { this.preview = false; rerun(cx); } else this.editFile(cx); }]);
+      cx => this.startEdit(cx)]);
     return h_flex().flex_none().rounded(6).border_1().border_color(t.border).overflow_hidden().children(cells.map(c => cell(...c)));
   }
 
@@ -973,6 +1009,7 @@ export class FileTab {
         : this.code ? this.editorPane(t)
         : this.lines ? this.codeView(t)
         : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…"))
+      .when(Boolean(this.offer) && (this.preview || !this.code) && !this.fileError, el => el.child(this.offerRow(t)))
       .when(Boolean(this.status), el => el.child(div().flex_none().px(14).py(6).border_t(1).border_color(t.border).text_size(11).text_color(t.dim).truncate().child(this.status)));
   }
 

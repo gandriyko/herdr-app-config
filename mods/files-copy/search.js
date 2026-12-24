@@ -5,6 +5,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, v_virtual_list, VirtualListScrollHandle, Scrollbar, InputState } from "gpui-base";
 import { spaces, exec, watchFolder, theme, shared, window } from "herdr";
 import { findRegex } from "./find.js";
+import { QueryHistory } from "./history.js";
 import { openFile } from "./open.js";
 import { copyMenu } from "./copy.js";
 
@@ -42,8 +43,19 @@ export class SearchView {
     this.query = InputState.new({ placeholder: "Search in files" });
     this.include = InputState.new({ placeholder: "Include: *.py, src/**" });
     this.exclude = InputState.new({ placeholder: "Exclude: tests, *.min.js" });
-    for (const s of [this.query, this.include, this.exclude]) s.on("change", (_e, cx) => { if (this.restoring) return; this.cur = null; this.schedule(cx); });
-    this.query.on("submit", (_e, cx) => this.open(this.cur ?? 0, cx));
+    for (const s of [this.query, this.include, this.exclude]) s.on("change", (_e, cx) => {
+      if (this.restoring) return;
+      this.cur = null; this.enter = null; this.schedule(cx);
+      if (s === this.query) { const q = s.value(); cx.timer.after(1500, () => { if (this.query.value() === q) this.history.paused(q); }); }
+    });
+    this.history = new QueryHistory("files-copy.search-history");
+    // Enter before the answer for this query is in (↑ then Enter): its first hit opens when it arrives.
+    this.enter = null;
+    this.query.on("submit", (_e, cx) => {
+      const { q, key } = this.inputs();
+      if (!q || this.res?.key === key) return this.open(this.cur ?? 0, cx);
+      this.enter = key; this.gen++; this.run(cx);
+    });
     // res = { key, list, capped, error? }: the last answer stays on screen while a new one runs. One search at a time.
     // live: shown in the panel; hidden, its watch ends and answers are dropped (the query and last answer stay).
     this.res = null; this.cur = null; this.gen = 0; this.busy = false; this.again = false; this.live = false; this.watchGen = 0;
@@ -58,7 +70,7 @@ export class SearchView {
     if (!this.live || moved) { this.live = true; this.watch(cx); if (this.query.value()) this.run(cx); }
     if (focus) cx.timer.after(0, () => this.query.focus());
   }
-  hide() { this.live = false; this.watchGen++; this.folderWatch?.cancel(); }
+  hide() { this.live = false; this.enter = null; this.watchGen++; this.folderWatch?.cancel(); }
   save() { try { localStorage.setItem(OPTS, JSON.stringify(this.o)); } catch {} }
   // Each place (space + folder) keeps its own query, Include / Exclude, answer and picked hit (the panel holds them
   // in its per-place map); Aa / W / .* are shared by all. state() is the place's copy, restore() brings one back
@@ -122,7 +134,10 @@ export class SearchView {
       } finally {
         this.busy = false;
         // An answer for another place (switched while it ran) is dropped.
-        if (this.live && next.key === this.inputs().key) set(next);
+        if (this.live && next.key === this.inputs().key) {
+          set(next);
+          if (this.enter === next.key) { this.enter = null; this.open(0, cx); }
+        }
         else if (this.live) this.again = true;
         if (this.again) { this.again = false; this.run(cx); }
       }
@@ -146,7 +161,7 @@ export class SearchView {
   open(k, cx) {
     const h = this.res?.list[k];
     if (!h) return;
-    this.cur = k;
+    this.cur = k; this.history.add(this.query.value());
     const space = spaces().find(s => s.active);
     openFile({ space: space?.id ?? null, root: this.root, on: this.on, path: h.path, line: h.line, col: h.col + 1,
       find: { q: this.query.value(), ...this.o }, ts: Date.now(), from: space?.tabs.find(t => t.active)?.id ?? null });
@@ -157,6 +172,20 @@ export class SearchView {
     if (!n) return;
     this.cur = this.cur === null ? (dir > 0 ? 0 : n - 1) : (this.cur + dir + n) % n;
     this.scroll.scroll_to_item(this.rows().rowOf[this.cur], "center"); cx.notify();
+  }
+  // ↑/↓ in the query field: with no hit picked, ↑ brings back an older query and ↓ a newer one; past the newest, ↓
+  // goes into the hits. ↑ on the first hit returns to the field.
+  arrow(dir, cx) {
+    if (this.cur === null) {
+      const q = this.history.step(dir, this.query.value());
+      if (q !== null) {
+        this.query.set_value(q); this.query.set_selected_range({ start: q.length, end: q.length });
+        this.enter = null; this.schedule(cx); cx.notify();
+        return;
+      }
+      if (dir < 0) return;
+    } else if (this.cur === 0 && dir < 0) { this.cur = null; cx.notify(); return; }
+    this.move(dir, cx);
   }
 
   // A row is drawn without handlers (a virtual list's rule); the list's on_item_click opens it.
@@ -186,7 +215,7 @@ export class SearchView {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_key_down((e, cx) => {
         if (e.keystroke === "escape") { onEscape?.(cx); cx.stop_propagation(); }
-        else if (e.key === "up" || e.key === "down") { this.move(e.key === "down" ? 1 : -1, cx); cx.stop_propagation(); }
+        else if (e.key === "up" || e.key === "down") { const dir = e.key === "down" ? 1 : -1; if (state === this.query) this.arrow(dir, cx); else this.move(dir, cx); cx.stop_propagation(); }
       })
       .child(Input.new(state).flex_1().h_full().text_size(12).text_color(t.foreground));
     const opt = (id, label, tip, flag, first) => div().id(id).w(26).h(26).flex().items_center().justify_center().text_size(11).tooltip(tip)
@@ -200,7 +229,7 @@ export class SearchView {
     return v_flex().flex_1().min_h(0)
       .child(v_flex().flex_none().px(8).pt(8).gap(6)
         .child(h_flex().gap(6).items_center()
-          .child(field("files-search-q", this.query, "Text to find in files. ↑/↓ pick a match, Enter opens it, Esc goes back to the tree"))
+          .child(field("files-search-q", this.query, "Text to find in files. ↑ earlier searches, ↓ picks a match, Enter opens it, Esc goes back to the tree"))
           .child(h_flex().flex_none().rounded(7).border_1().border_color(t.border).overflow_hidden()
             .child(opt("files-search-case", "Aa", "Match case", "case", true))
             .child(opt("files-search-word", "W", "Whole word", "word"))

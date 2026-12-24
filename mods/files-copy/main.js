@@ -6,6 +6,7 @@ import { v_flex, h_flex, ScrollHandle, Input, InputState } from "gpui-base";
 import { spaces, panes, focused, exec, writeTextFile, watchFolder, theme, window, shared, setShared, props, closeOverlay, notify } from "herdr";
 import { REQUEST, openFile, navigate } from "./open.js";
 import { SearchView } from "./search.js";
+import { QueryHistory } from "./history.js";
 import { CopyMenu, copyMenu, openExternal } from "./copy.js";
 import { FileDialog, changesSince, moved } from "./fileops.js";
 import { FileTab } from "./tab.js";
@@ -92,10 +93,11 @@ export default class Files extends View {
       const hit = this.query && (this.order.find(o => o.path === this.cursor) ?? this.order[0]);
       if (hit) this.pick(hit.path, cx);
     });
+    this.history = new QueryHistory("files-copy.filter-history");
     this.search.on("change", (_e, cx) => {
-      this.query = this.search.value().trim().toLowerCase(); this.cursor = null;
-      if (this.query && !this.all && !this.listing) this.loadAll(this.context, cx);
-      cx.notify();
+      this.filterChanged(cx);
+      const q = this.search.value();
+      cx.timer.after(1500, () => { if (this.search.value() === q) this.history.paused(q); });
     });
     this.refresh(cx);
     // Every 10 s, and soon after a refresh was held back (auto()). Nothing runs while the window is not focused.
@@ -157,6 +159,7 @@ export default class Files extends View {
       this.revealed = null; this.scrollTo = null;
       this.folderWatch?.cancel(); // the old folder's watch: its loop wakes and ends
       this.pending = new Set(); this.marks = {}; this.untracked = new Set(); this.top = null; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
+      this.history.setScope(null); this.finder.history.setScope(null); // the repo is asked below
       this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0;
       const query = saved?.query ?? "";
       this.query = query.trim().toLowerCase();
@@ -192,7 +195,10 @@ export default class Files extends View {
             if (this.current(context)) { this.folders.delete(path); this.entries.delete(path); }
           }
         }
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
+        const top = await exec("git", ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"], { cwd, on }).catch(() => null);
+        // Lines: the worktree's root, then the git dir all worktrees of the repo share (git before 2.31 gives no absolute one).
+        const found = top?.code === 0 ? top.stdout.trim().split(/\r?\n/) : [], topDir = found[0] ?? null;
+        const common = /^(\/|[A-Za-z]:)/.test(found.at(-1) ?? "") ? found.at(-1) : topDir;
         const marks = {}, untracked = new Set(), ignored = new Set();
         if (top?.code === 0) {
           // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
@@ -204,12 +210,14 @@ export default class Files extends View {
           if (ig?.code === 0) for (const p of ig.stdout.split("\0")) if (p) ignored.add(p);
           if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
             const xy = entry.slice(0, 2);
-            if (xy === "??") untracked.add(`${top.stdout.trim()}/${entry.slice(3)}`);
-            marks[`${top.stdout.trim()}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
+            if (xy === "??") untracked.add(`${topDir}/${entry.slice(3)}`);
+            marks[`${topDir}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
           }
         }
         if (!this.current(context)) return;
-        this.marks = marks; this.untracked = untracked; this.top = top?.code === 0 ? top.stdout.trim() : null; this.ignored = ignored; this.error = null; this.watch(cwd, cx);
+        // The queries' history is the repo's, whichever worktree is open; a failed git call keeps the known one.
+        if (top || this.history.scope === null) { const scope = `${on ?? ""}:${common ?? cwd}`; this.history.setScope(scope); this.finder.history.setScope(scope); }
+        this.marks = marks; this.untracked = untracked; this.top = topDir; this.ignored = ignored; this.error = null; this.watch(cwd, cx);
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
         if (this.context === context) {
@@ -352,6 +360,7 @@ export default class Files extends View {
   pick(path, cx) {
     this.revealed = null; this.scrollTo = null;
     this.file = path;
+    if (this.query) this.history.add(this.search.value());
     const space = spaces().find(s => s.active);
     // from: the tab shown at the click, where "As pane" puts the viewer beside its terminal.
     openFile({ space: space?.id ?? null, root: this.root, on: this.on ?? null, path, ts: Date.now(), from: space?.tabs.find(t => t.active)?.id ?? null });
@@ -528,11 +537,7 @@ export default class Files extends View {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_key_down((e, cx) => {
           if (e.keystroke === "escape") return this.clearFilter(cx);
-          if (!this.query || !this.order.length || (e.key !== "up" && e.key !== "down")) return;
-          const at = this.order.findIndex(o => o.path === this.cursor), n = this.order.length;
-          const next = this.order[at < 0 ? (e.key === "down" ? 0 : n - 1) : (at + (e.key === "down" ? 1 : -1) + n) % n];
-          this.cursor = next.path; this.filterScroll.scroll_to_item(next.index); cx.notify();
-          cx.stop_propagation();
+          if (e.key === "up" || e.key === "down") { this.filterArrow(e.key === "down" ? 1 : -1, cx); cx.stop_propagation(); }
         })
         .child(Input.new(this.search).flex_1().h_full().text_size(12).text_color(t.foreground))
         .when(Boolean(this.query), el => el.child(div().id("files-search-clear").size(18).flex_none().flex().items_center().justify_center().rounded(4)
@@ -562,6 +567,27 @@ export default class Files extends View {
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))));
   }
 
+  filterChanged(cx) {
+    this.query = this.search.value().trim().toLowerCase(); this.cursor = null;
+    if (this.query && !this.all && !this.listing) this.loadAll(this.context, cx);
+    cx.notify();
+  }
+  // ↑/↓ in the filter: with no file highlighted, ↑ brings back an older filter and ↓ a newer one; past the newest, ↓
+  // goes into the matching files. ↑ on the first file returns to the field.
+  filterArrow(dir, cx) {
+    const n = this.query ? this.order.length : 0, at = n ? this.order.findIndex(o => o.path === this.cursor) : -1;
+    if (at < 0) {
+      const q = this.history.step(dir, this.search.value());
+      if (q !== null) {
+        this.search.set_value(q); this.search.set_selected_range({ start: q.length, end: q.length });
+        this.filterChanged(cx);
+        return;
+      }
+      if (dir < 0 || !n) return;
+    } else if (at === 0 && dir < 0) { this.cursor = null; cx.notify(); return; }
+    const next = this.order[(at + dir + n) % n];
+    this.cursor = next.path; this.filterScroll.scroll_to_item(next.index); cx.notify();
+  }
   clearFilter(cx) { this.search.set_value(""); this.query = ""; this.cursor = null; cx.notify(); }
   // The panel's body: the tree (and its filter) or the search in files, for the panel's folder.
   toggleSearch(on, cx) {
