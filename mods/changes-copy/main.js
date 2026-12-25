@@ -687,27 +687,27 @@ export default class Changes extends View {
           .on_mouse_down("left", (_e, cx) => { this.splitDrag = { h: this.commitH }; cx.stop_propagation(); cx.notify(); })
           .child(div().w(36).h(4).rounded(2).bg(t.border)))
         .child(div().id("commit-message").w_full().h(this.commitH).flex_none().overflow_hidden().px(10).py(6).rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.input).w_full().h(this.commitH - 14).text_size(12).text_color(t.foreground)))
+        // Icons only, so the row fits a narrow panel; the names are in the tooltips.
         .child(h_flex().gap(8).items_center()
           .child(h_flex().id("generate").h(30).flex_none().rounded(8).overflow_hidden().border_1().border_color(genEnabled ? t.accent : t.border)
-            .child(h_flex().id("generate-run").px(12).h_full().items_center().gap(6).text_size(12).text_color(this.generating ? t.accent : genEnabled ? t.accent : t.dim).when(genEnabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover))).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.generate(cx)).tooltip(`Write the commit message from the diff with ${modelFor("commit", this.pk)?.name ?? "no model"} (${describe(modelFor("commit", this.pk))})`)
-              .child(this.generating ? svg("mods/changes-copy/icons/spinner.svg").size(12).text_color(t.accent).spin(900) : svg("mods/changes-copy/icons/layers.svg").size(12))
-              .child(this.generating ? "Generating…" : "Generate"))
+            .child(h_flex().id("generate-run").accessibility_label("Generate commit message").px(10).h_full().items_center().gap(6).text_size(12).text_color(this.generating ? t.accent : genEnabled ? t.accent : t.dim).when(genEnabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover))).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.generate(cx)).tooltip(`${this.generating ? "Generating…" : "Generate"}: write the commit message from the diff with ${modelFor("commit", this.pk)?.name ?? "no model"} (${describe(modelFor("commit", this.pk))})`)
+              .child(this.generating ? svg("mods/changes-copy/icons/spinner.svg").size(14).text_color(t.accent).spin(900) : svg("mods/changes-copy/icons/layers.svg").size(14)))
             .child(div().id("generate-menu").w(26).h_full().flex().items_center().justify_center().border_l(1).border_color(t.border).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("More").on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => openOverlay({ mod: "changes-copy", kind: "popup", width: 300, height: 28 * models().length + 110, props: { menu: true, project: this.pk } })).child(svg("mods/changes-copy/icons/chevron-down.svg").size(12))))
           .child(div().flex_1())
           // Pull and Push as one joined group (like the header's icon groups and Generate): a box, two cells, a divider.
           .child(h_flex().id("sync").h(30).flex_none().rounded(8).overflow_hidden().border_1().border_color(t.border)
-            .child(h_flex().id("pull").h_full().px(12).gap(4).items_center().text_size(12)
+            .child(h_flex().id("pull").accessibility_label("Pull").h_full().px(10).gap(4).items_center().text_size(12)
               .text_color(pullEnabled ? (this.behind > 0 ? t.accent : t.foreground) : t.dim).when(pullEnabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
               .tooltip(!this.root ? "No repository" : !this.upstream ? "No upstream to pull from" : this.behind ? `git pull: ${this.behind} commit${this.behind === 1 ? "" : "s"} from ${this.upstream} (fast-forward, or rebase when diverged)` : `git pull from ${this.upstream}`)
               .on_click((_e, cx) => { if (pullEnabled) this.pull(cx); })
-              .child(this.pulling ? svg("mods/changes-copy/icons/spinner.svg").size(12).spin(900) : div())
-              .child(`Pull${this.behind > 0 ? ` ↓${this.behind}` : ""}`))
-            .child(h_flex().id("push").h_full().px(12).gap(4).items_center().border_l(1).border_color(t.border).text_size(12)
+              .child(this.pulling ? svg("mods/changes-copy/icons/spinner.svg").size(14).spin(900) : svg("mods/changes-copy/icons/pull.svg").size(14))
+              .when(this.behind > 0, (e) => e.child(`${this.behind}`)))
+            .child(h_flex().id("push").accessibility_label("Push").h_full().px(10).gap(4).items_center().border_l(1).border_color(t.border).text_size(12)
               .text_color(pushEnabled ? (this.ahead > 0 ? t.accent : t.foreground) : t.dim).when(pushEnabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
               .tooltip(!this.root ? "No repository" : this.upstream && this.pushNew ? `Tracks ${this.upstream}, another name: git push -u origin HEAD` : this.upstream ? (this.ahead ? `git push: ${this.ahead} commit${this.ahead === 1 ? "" : "s"} to ${this.upstream}` : `Nothing to push: ${this.upstream} is up to date`) : "No upstream yet: git push -u origin HEAD")
               .on_click((_e, cx) => { if (pushEnabled) this.push(cx); })
-              .child(this.pushing ? svg("mods/changes-copy/icons/spinner.svg").size(12).spin(900) : div())
-              .child(`Push${this.ahead > 0 ? ` ↑${this.ahead}` : ""}`)))
-          .child(div().id("commit").h(30).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).tooltip(this.files.some((f) => f.staged) ? "Commit the staged files" : "Commit all changes (git add -A)").on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit"))));
+              .child(this.pushing ? svg("mods/changes-copy/icons/spinner.svg").size(14).spin(900) : svg("mods/changes-copy/icons/push.svg").size(14))
+              .when(this.ahead > 0, (e) => e.child(`${this.ahead}`))))
+          .child(div().id("commit").accessibility_label("Commit").h(30).px(12).flex_none().flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).tooltip(this.busy ? "Committing…" : this.files.some((f) => f.staged) ? "Commit the staged files" : "Commit all changes (git add -A)").on_click((_e, cx) => this.commit(cx)).child(this.busy ? svg("mods/changes-copy/icons/spinner.svg").size(14).spin(900) : svg("mods/changes-copy/icons/check.svg").size(14)))));
   }
 }
