@@ -25,6 +25,9 @@ function find(node, id) {
   return null;
 }
 
+// A repo's folder name from its git common dir (".../app/.git" -> "app").
+const repoLabel = (common) => common.replace(/\/\.git\/?$/, "").split("/").pop();
+
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
@@ -614,7 +617,13 @@ export default class Agents extends View {
       const branch = p?.branch ?? sp?.branch ?? null;
       if (cwd) placeOf.set(a.address, { cwd, branch, key: textKey(a, branch) });
     }
-    this.places = [...placeOf.values()];
+    // Where a terminal runs: a listed agent's place, else its own folder (a sub-agent without a pane).
+    const cwdOf = (addr) => placeOf.get(addr)?.cwd ?? termBy.get(addr)?.cwd;
+    // Paneless sub-agents' folders are resolved to their repo too (no branch, so no gh call), for subRepo below.
+    const subPlaces = [...kidsBy.values()].flat()
+      .filter((k) => k.cwd && !k.address.includes("/") && !placeOf.has(k.address))
+      .map((k) => ({ cwd: k.cwd, branch: null, key: null }));
+    this.places = [...placeOf.values(), ...subPlaces];
     const placesKey = JSON.stringify(this.places);
     if (placesKey !== this.placesKey) {
       this.placesKey = placesKey;
@@ -668,8 +677,14 @@ export default class Agents extends View {
     for (const a of list) {
       const c = this.pr.common.get(placeOf.get(a.address)?.cwd);
       if (!c) { groupOf.set(a.address, { id: `sp-${a.space}`, label: a.space_name || "" }); continue; }
-      groupOf.set(a.address, { id: `rp-${c}`, label: c.replace(/\/\.git\/?$/, "").split("/").pop() });
+      groupOf.set(a.address, { id: `rp-${c}`, label: repoLabel(c) });
     }
+    // A sub-agent's repo, only when it isn't its parent's (worktrees of one repo count as the same): { name, cwd }.
+    // ponytail: a folder resolved after the last redraw shows on the next one (kickPrs redraws on PR changes only).
+    const subRepo = (k) => {
+      const c = this.pr.common.get(cwdOf(k.address));
+      return c && c !== this.pr.common.get(cwdOf(k.parent)) ? { name: repoLabel(c), cwd: cwdOf(k.address) } : null;
+    };
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
     if (!byPriority) {
@@ -688,15 +703,21 @@ export default class Agents extends View {
       setAgentOrder(order);
     }
 
-    // A kept sub-agent's PR and Jira chips (one with a pane is in agents()), or null when it has none.
-    const subChips = (addr) => {
-      const a = agentBy.get(addr);
+    // A sub-agent's bottom row, like its parent's: a kept one's (one with a pane is in agents()) Jira and PR chips,
+    // or its branch pill when it has neither, then its repo when that isn't the parent's. Null when there is nothing.
+    const subChips = (k) => {
+      const a = agentBy.get(k.address);
       const pr = a && prFor(a);
       const jiraKey = a && jiraSite ? jiraFor(a) : null;
-      if (!pr && !jiraKey) return null;
+      const b = placeOf.get(k.address)?.branch;
+      const branch = !pr && !jiraKey && b && b !== "HEAD" ? b : null;
+      const repo = subRepo(k);
+      if (!pr && !jiraKey && !branch && !repo) return null;
       return h_flex().h(16).gap(5).items_center()
         .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
-        .when(Boolean(pr), (el) => el.child(prChip(a, pr)));
+        .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
+        .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
+        .when(Boolean(repo), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).tooltip(repo.cwd).child(repo.name)));
     };
 
     const withKids = (a, i) => {
@@ -705,7 +726,7 @@ export default class Agents extends View {
       // Sub-agents right under the parent's card, the same 5 px apart as the cards, indented so they
       // read as the card's; each one a small card, deeper ones indented more.
       return [row(a, i, subs), v_flex().ml(12).mb(5).gap(5).flex_none()
-        .children(subs.map((x) => this.subRow(t, x, shown, now, subChips(x.t.address))))];
+        .children(subs.map((x) => this.subRow(t, x, shown, now, subChips(x.t))))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
