@@ -682,6 +682,7 @@ export default class Agents extends View {
     // A sub-agent's repo, only when it isn't its parent's (worktrees of one repo count as the same): { name, cwd }.
     // ponytail: a folder resolved after the last redraw shows on the next one (kickPrs redraws on PR changes only).
     const subRepo = (k) => {
+      if (k.address.includes("/")) return null; // another machine: its path may exist here too
       const c = this.pr.common.get(cwdOf(k.address));
       return c && c !== this.pr.common.get(cwdOf(k.parent)) ? { name: repoLabel(c), cwd: cwdOf(k.address) } : null;
     };
