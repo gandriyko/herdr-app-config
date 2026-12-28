@@ -95,6 +95,15 @@ whatever the theme. The theme gives only a light or a dark set; it never changes
 - Not a status, not these colours: accents, selection, links, labels in their own colour, the draft purple, syntax and
   diff colours, error messages.
 
+## Pill icons: kind before, state after
+
+An icon in a pill (chip, badge) has one of two jobs, and its job sets its side.
+
+- **Kind, before the text:** what the value is. The folder before a repo's name (`agents-copy`'s repo pill).
+- **State, after the text:** how the value is doing. The review icon or the x after a PR's `#<n>`, like the
+  `· In Progress` after a Jira key.
+- A pill has at most one of each. A kind icon stays grey (`t.dim`); a state icon takes the pill's status colour.
+
 ## Isolation: every mod stands alone
 
 A mod must work when copied alone into another person's `mods/` folder, and must not break when
