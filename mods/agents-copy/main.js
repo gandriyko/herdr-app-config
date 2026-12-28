@@ -718,7 +718,9 @@ export default class Agents extends View {
         .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
         .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
         .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
-        .when(Boolean(repo), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).tooltip(repo.cwd).child(repo.name)));
+        .when(Boolean(repo), (el) => el.child(pill(t.dim).id(`repo-${k.address}`).min_w(0).tooltip(repo.cwd)
+          .child(svg("mods/agents-copy/repo.svg").size(10).flex_none())
+          .child(div().min_w(0).truncate().child(repo.name))));
     };
 
     const withKids = (a, i) => {
