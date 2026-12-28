@@ -159,7 +159,9 @@ hc kill x; hc rm x
 ```
 
 - A child that changed a repo (code, specs, commits, pushes, PR threads): keep it open after its
-  report, so the user can read its work in the panel. Close it only when the user asks.
+  report, so the user can read its work in the panel. At the very end of the work (PR Ready, CI
+  green, nothing left for it) ask the user whether to close it and delete its worktree, and do it
+  only on a yes: `agent-orchestration`, "Clean up".
 - A throwaway child or terminal (video encoding, recording, parsing, a one-off script, a
   screenshot): close it once you have its result.
 

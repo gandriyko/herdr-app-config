@@ -81,5 +81,24 @@ Slash commands to a child (`/rename`, `/compact`) go bare, as `agent-hc` step 2 
 When the user asked for PRs: per worktree, push and `gh pr create` (title "PR n/N: …", body
 links the sibling PRs). Then give the user one short table: part, branch, state, PR link.
 
-Stop children when the user says so or the work is done: `hc kill <name>; hc rm <name>`.
-Leave worktrees in place; remove one (`git worktree remove "$wt"`) only when asked.
+### Clean up: ask once, at the very end
+
+The end means the child reported `DONE`, you verified it, everything is pushed, its PR is Ready (or
+merged) with CI green, and no follow-up or question is left for that child. A `DONE` alone is not the
+end: the child still has review fixes to make. With no PR in the task, the end is the user accepting
+the result.
+
+Then always ask the user, in your report, naming the child and its worktree: "Close sub-agent <name>
+and delete its worktree <folder>?" Several finished children: one question for all. On "no", leave
+both and don't ask again unless the user returns to it. Never clean up without the answer, and never
+end the work without asking.
+
+On "yes", for children and worktrees you created only:
+
+1. Check what would be lost:
+   `git -C "$wt" status --short` and `git -C "$wt" log --oneline HEAD --not --remotes` (unpushed).
+   Anything listed: show it and ask again.
+2. `hc kill <name>; hc rm <name>`: the child first, it works in that folder.
+3. From the main checkout: `git worktree remove "$wt"`. If git refuses, tell the user why; `--force`
+   only after their yes.
+4. `git worktree list` no longer shows it. Keep the local branch: review fixes may need it.
