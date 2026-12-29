@@ -12,6 +12,11 @@ const IN_PATH = new RegExp(`${SUFFIX}$`), IN_RAW = new RegExp(`${SUFFIX}\\D*$`);
 // "<type>; charset=<enc>": charset=binary for non-text content; an empty file (inode/x-empty) stays text; a missing one has no charset.
 const mimeOf = async (path, on) => (await exec("file", ["-b", "--mime", path], { on, timeout: 10000 }).catch(() => null))?.stdout?.trim() ?? "";
 
+// A PDF with only ASCII bytes (uncompressed streams) is "application/pdf; charset=us-ascii": its type, not its
+// charset, says that no text view fits it. The same for pictures (not SVG), media, fonts and archives.
+const BINARY_TYPE = /^(?:application\/(?:pdf|zip|gzip|x-(?:7z-compressed|rar|tar|bzip2|xz))|image\/(?!svg)|audio\/|video\/|font\/)/;
+const isBinary = mime => (mime.endsWith("charset=binary") && !mime.startsWith("inode/x-empty")) || BINARY_TYPE.test(mime);
+
 // ⌘-double-click reveals the file in Finder. Herdr gives the handler no modifiers and drops the link under Shift or
 // Option, but it calls the handler for each click: a second click on the same link within DOUBLE ms is the double.
 const DOUBLE = 400, LAST = "files-copy.linkClick"; // localStorage: { ts, raw } of the last click
@@ -51,7 +56,7 @@ export async function handleLink({ link, source }) {
   }
   // Folders and missing files go to Herdr's usual opener.
   if (!mime.includes("charset=") || mime.startsWith("inode/directory")) return "pass";
-  if (mime.endsWith("charset=binary") && !mime.startsWith("inode/x-empty")) {
+  if (isBinary(mime)) {
     if (on) return "pass"; // the apps here can't open another machine's file
     // macOS picks the app by the extension; a binary without one (an executable, a PDF named "invoice") is left to Herdr.
     if (!/\/[^/]*\.[A-Za-z0-9]+$/.test(path)) return "pass";
