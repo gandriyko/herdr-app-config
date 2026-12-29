@@ -82,6 +82,8 @@ export default class Files extends View {
     this.masksInput.on("change", () => setShared(EXCLUDE, this.masksInput.value().split(/[,\s]+/).filter(Boolean)));
     // Filter: every word must be in the file's path; the tree then shows only matches and their folders.
     this.query = ""; this.all = null; this.filtered = null;
+    // Folders closed by a click in the filtered tree (all start open); cleared when the filter text changes.
+    this.shut = new Set();
     // Search in files (search.js): the panel shows it instead of the tree while `searching` (per place, see refresh).
     // ponytail: each place's last answer (≤ 1,000 hits) stays in `saved` while the panel lives; cap it if places pile up.
     this.finder = new SearchView();
@@ -161,7 +163,7 @@ export default class Files extends View {
       this.folderWatch?.cancel(); // the old folder's watch: its loop wakes and ends
       this.pending = new Set(); this.marks = {}; this.untracked = new Set(); this.top = null; this.ignored = null; this.file = saved?.file ?? null; this.watched = null; this.error = null; this.limited = false;
       this.history.setScope(null); this.finder.history.setScope(null); // the repo is asked below
-      this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0;
+      this.loading = false; this.all = null; this.filtered = null; this.quietUntil = 0; this.shut = new Set();
       const query = saved?.query ?? "";
       this.query = query.trim().toLowerCase();
       // The input is set outside render (refresh also runs from render).
@@ -313,8 +315,9 @@ export default class Files extends View {
   filteredRows(node, prefix, depth, out, t) {
     for (const name of [...node.dirs.keys()].sort((a, b) => a.localeCompare(b))) {
       const path = prefix ? `${prefix}/${name}` : name;
-      out.push(this.row(path, name, true, true, depth, t));
-      this.filteredRows(node.dirs.get(name), path, depth + 1, out, t);
+      const open = !this.shut.has(path);
+      out.push(this.row(path, name, true, open, depth, t));
+      if (open) this.filteredRows(node.dirs.get(name), path, depth + 1, out, t);
     }
     for (const name of [...node.files].sort((a, b) => a.localeCompare(b))) {
       const path = prefix ? `${prefix}/${name}` : name;
@@ -324,7 +327,7 @@ export default class Files extends View {
     return out;
   }
 
-  // One file or folder row; in the filtered tree folders are always open and a click on one does nothing.
+  // One file or folder row; in the filtered tree folders start open and a click closes or opens one (`shut`).
   // `cur`: the filter's keyboard cursor is on it.
   // Git-ignored: the path itself (folders listed as "dir/") or a folder above it.
   isIgnored(path, dir) {
@@ -342,7 +345,7 @@ export default class Files extends View {
       .when(cur || (!dir && path === this.file && this.revealed?.path === path), el => el.bg(t.selected))
       // A double click on a file also opens it in its default app (the first click has opened it in the viewer).
       .on_click((e, cx) => {
-        if (dir) return !this.query && this.toggle(path, cx);
+        if (dir) return this.query ? this.toggleShut(path, cx) : this.toggle(path, cx);
         if (e.click_count !== 2) return this.pick(path, cx);
         const full = `${this.root.replace(/\/+$/, "")}/${path}`;
         if (!this.on) cx.spawn(() => openExternal(full));
@@ -568,8 +571,16 @@ export default class Files extends View {
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))));
   }
 
+  // A folder in the filtered tree: close it (its files leave the ↑/↓ order) or open it again.
+  toggleShut(path, cx) {
+    if (!this.shut.delete(path)) this.shut.add(path);
+    if (this.cursor && this.shut.has(path) && this.cursor.startsWith(`${path}/`)) this.cursor = null;
+    cx.notify();
+  }
   filterChanged(cx) {
-    this.query = this.search.value().trim().toLowerCase(); this.cursor = null;
+    const query = this.search.value().trim().toLowerCase();
+    if (query !== this.query) this.shut = new Set();
+    this.query = query; this.cursor = null;
     if (this.query && !this.all && !this.listing) this.loadAll(this.context, cx);
     cx.notify();
   }
@@ -589,7 +600,7 @@ export default class Files extends View {
     const next = this.order[(at + dir + n) % n];
     this.cursor = next.path; this.filterScroll.scroll_to_item(next.index); cx.notify();
   }
-  clearFilter(cx) { this.search.set_value(""); this.query = ""; this.cursor = null; cx.notify(); }
+  clearFilter(cx) { this.search.set_value(""); this.query = ""; this.cursor = null; this.shut = new Set(); cx.notify(); }
   // The panel's body: the tree (and its filter) or the search in files, for the panel's folder.
   toggleSearch(on, cx) {
     this.searching = on;

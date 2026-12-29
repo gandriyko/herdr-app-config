@@ -18,7 +18,8 @@ field opens a section under the field with the Exclude masks (below) and "Show h
 asked with each refresh. Cloned from the shipped `files` mod.
 
 The input above the tree filters it: every word typed must be in a file's path (case-insensitive), and the
-tree then shows only the matching files with their folders, all open (first 500 matches). With dot files
+tree then shows only the matching files with their folders, all open (first 500 matches). A click on a folder
+closes or opens it; all open again when the filter text changes. With dot files
 hidden, a dot file or folder still matches when a typed word is in its name (`env` finds `.env.local`). The list comes
 from `git ls-files -co --exclude-standard` (tracked and untracked) plus ignored files
 (`git ls-files -oi --exclude-standard --directory`, so `.env.local`) and the files inside ignored folders (`find`, so
