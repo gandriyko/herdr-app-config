@@ -928,7 +928,6 @@ export default class Agents extends View {
               .when(Boolean(report), (el) => el.child(div().text_color(t.muted).child(report)))),
         ],
         right: [
-          machine && div().text_size(10).text_color(t.dim).child(machine),
           subs.length > 0 && fold(a, subs),
           timeOrPin,
           canPeek && eye,
@@ -941,6 +940,9 @@ export default class Agents extends View {
           .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
           .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
           .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
+          .when(Boolean(machine), (el) => el.child(pill(t.dim).flex_none()
+            .child(svg("mods/agents-copy/laptop.svg").size(10).flex_none())
+            .child(machine)))
           .when(Boolean(space), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(space))),
       }).mb(5));
     };
