@@ -30,6 +30,14 @@ const repoLabel = (common) => common.replace(/\/\.git\/?$/, "").split("/").pop()
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+// Another machine's pill: a solid cyan fill, a fixed hue (not a status colour, not the theme's accent, which is grey in
+// some themes), so a remote agent stands out at a glance. A dark or a light set by the theme's background.
+const MACHINE_DARK = { bg: "#39c5cf", ink: "#0d1117" };
+const MACHINE_LIGHT = { bg: "#1b7c83", ink: "#ffffff" };
+const machineColors = (t) => {
+  const n = parseInt(String(t.background ?? "#000000").slice(1, 7), 16);
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 128 ? MACHINE_LIGHT : MACHINE_DARK;
+};
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
@@ -812,6 +820,7 @@ export default class Agents extends View {
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+      const mc = machineColors(t);
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
@@ -937,9 +946,10 @@ export default class Agents extends View {
         // The chip row is always there (empty too), so every card is two lines high and the
         // status glyph under the icon has its row.
         bottom: h_flex().h(16).gap(5).items_center()
-          // The machine first: it is about the whole card, not the task.
-          .when(Boolean(machine), (el) => el.child(pill(t.dim).flex_none()
-            .child(svg("mods/agents-copy/laptop.svg").size(10).flex_none())
+          // The machine first: it is about the whole card, not the task. Solid cyan with dark ink (machineColors);
+          // the kind icon takes the ink, as grey is lost on the fill.
+          .when(Boolean(machine), (el) => el.child(pill(mc.bg).flex_none().bg(mc.bg).text_color(mc.ink).font_semibold()
+            .child(svg("mods/agents-copy/laptop.svg").size(10).flex_none().text_color(mc.ink))
             .child(machine)))
           .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
           .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
