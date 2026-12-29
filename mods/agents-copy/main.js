@@ -937,12 +937,13 @@ export default class Agents extends View {
         // The chip row is always there (empty too), so every card is two lines high and the
         // status glyph under the icon has its row.
         bottom: h_flex().h(16).gap(5).items_center()
-          .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
-          .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
-          .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
+          // The machine first: it is about the whole card, not the task.
           .when(Boolean(machine), (el) => el.child(pill(t.dim).flex_none()
             .child(svg("mods/agents-copy/laptop.svg").size(10).flex_none())
             .child(machine)))
+          .when(Boolean(jiraKey), (el) => el.child(jiraChip(a, jiraKey)))
+          .when(Boolean(pr), (el) => el.child(prChip(a, pr)))
+          .when(Boolean(branch), (el) => el.child(pill(t.dim).min_w(0).child(div().min_w(0).truncate().child(branch))))
           .when(Boolean(space), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(space))),
       }).mb(5));
     };
