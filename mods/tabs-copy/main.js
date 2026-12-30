@@ -228,6 +228,9 @@ export default class Tabs extends View {
           if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
           else run("tab.select", { id: c.id });
         })
+        // A middle click (wheel press) closes the tab, as in a browser; any tab, not only the active one.
+        .on_mouse_down("middle", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(div().flex_none().child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
