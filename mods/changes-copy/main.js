@@ -429,10 +429,11 @@ export default class Changes extends View {
     // `files`: every listed file in the panel's order, so the diff tab scrolls through them all (capped).
     const order = this.view === "tree" ? [...this.files].sort((a, b) => treeOrder(a.path, b.path)) : this.files;
     const files = order.slice(0, 300).map((f) => [f.path, f.status, f.fresh ? 1 : 0, f.add ?? 0, f.del ?? 0]);
-    const req = { space: space?.id ?? null, root: this.root, on: this.on ?? null, path, against: this.against ?? null, status: file?.status ?? "M", fresh: Boolean(file?.fresh), files, ts: Date.now() };
+    const req = { space: space?.id ?? null, root: this.root, on: this.on ?? null, path, against: this.against ?? null, status: file?.status ?? "M", fresh: Boolean(file?.fresh), files, title: "Changes", ts: Date.now() };
     const ids = new Set((space?.tabs ?? []).map((t) => t.id));
     const existing = panes().find((p) => p.mod === "wb-diff" && ids.has(p.tab));
-    const name = path.split("/").pop();
+    // The tab scrolls through every changed file, so it isn't called by the clicked one (`title`: wb-diff keeps the name).
+    const name = req.title;
     setShared("wb.diff.request", req); // contract: read by wb-diff
     if (existing) { run("tab.select", { id: existing.tab }); run("tab.rename", { id: existing.tab, name }); }
     else run("tab.new", { name, mod: "wb-diff", props: req, space: space?.id ?? undefined });

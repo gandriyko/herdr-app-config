@@ -39,6 +39,16 @@ function topicOf(lead) {
 const TAB_GAP = 3; // gap between tabs in #tab-scroll
 const FADE = 36; // width of the edge fade over the strip
 
+// Tabs that hold only a mod's pane have no program icon: the diff and the file tab (by their mods' names; either may be
+// absent) get the icon of the panel that opens them.
+const MOD_ICONS = { "wb-diff": "panel-changes", "files-copy": "panel-files" };
+// A tab's 14 px icon: its program's, else its mod's, else null.
+function tabIcon(id, program, allPanes, t) {
+  if (program?.icon) return program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14);
+  const mod = program ? null : allPanes.find(p => p.tab === id && Object.hasOwn(MOD_ICONS, p.mod ?? ""))?.mod;
+  return mod ? svg(`mods/tabs-copy/${MOD_ICONS[mod]}.svg`).size(14).text_color(t.muted) : null;
+}
+
 // Display name of a tab: the agent's topic for a tab Herdr named, else the tab's name or its program.
 function tabName(c, allPanes) {
   const agent = allPanes.find(p => p.tab === c.id && p.program?.agent);
@@ -129,11 +139,11 @@ export default class Tabs extends View {
         cx.notify();
       })
       .children(tabs.map((tab, i) => {
-        const { program, name } = tabName(tab, allPanes);
+        const { program, name } = tabName(tab, allPanes), icon = tabIcon(tab.id, program, allPanes, t);
         return h_flex().id(`hidden-tab-${tab.id}`).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
           .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
           .on_click(() => pick(tab))
-          .child(div().size(14).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
+          .child(div().size(14).flex_none().when(Boolean(icon), el => el.child(icon)))
           .child(div().flex_1().min_w(0).truncate().child(name))
           .when(["working", "blocked", "done"].includes(tab.status), el => el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])));
       }));
@@ -207,7 +217,7 @@ export default class Tabs extends View {
     const strip = this.edges.view ?? Infinity; // measured after layout, beside the hidden counts
     const narrowTab = Math.min(tabWidth, strip) < 145;
     const item = (c, i) => {
-      const { program, name } = tabName(c, allPanes);
+      const { program, name } = tabName(c, allPanes), icon = tabIcon(c.id, program, allPanes, t);
       const squeeze = c.active && narrowTab;
       return h_flex().id(`tab-${c.id}`).h(29).px(squeeze ? 4 : 10).gap(squeeze ? 4 : 7).rounded(7).items_center().flex_none().text_size(12.8)
         // The active tab never outgrows the strip, so its close button stays on screen.
@@ -232,7 +242,7 @@ export default class Tabs extends View {
         .on_mouse_down("middle", (_e, cx) => cx.stop_propagation())
         .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(div().flex_none().child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14))))
+        .when(Boolean(icon), el => el.child(div().flex_none().child(icon)))
         .child(div().min_w(0).max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(!squeeze && ["working", "blocked", "done"].includes(c.status), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(t.dim)

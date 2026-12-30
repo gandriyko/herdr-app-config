@@ -16,10 +16,12 @@ const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.a
 // The code's text size is the terminal font size (settings().font_size, as Herdr's Changes uses); ROW is a code line's
 // height (22 at 13 px), HEAD a file header's. render() refreshes them, so a settings change applies on the next frame.
 const HEAD = 32;
+// Each file is a card: PAD around the cards (PAD_TINY in a narrow split), CAP the card's rounded bottom edge.
+const PAD = 12, PAD_TINY = 6, CAP = 8;
 let FONT = 14, ROW = 24, CHAR_W = FONT * 0.6;
 const setFont = () => { FONT = settings().font_size ?? 14; ROW = Math.round(FONT * 22 / 13); CHAR_W = FONT * 0.6; };
-// Caps: lines per file, lines in all, files per view; STEP context lines per reveal click.
-const MAX_LINES = 20000, MAX_TOTAL = 100000, MAX_FILES = 300, STEP = 20;
+// Caps: lines per file, lines in all, files per view; STEP context lines per reveal click; SMALL: a hidden run this short is shown instead of a separator.
+const MAX_LINES = 20000, MAX_TOTAL = 100000, MAX_FILES = 300, STEP = 20, SMALL = 5;
 
 // The hunks of one file's unified diff (lines from its first @@ on). os/ns: first line of each side
 // (a side with no lines sits after line o/n), oe/ne: one past its last.
@@ -158,7 +160,7 @@ const lift = (c, fg, bg, min) => { for (let w = 0; w <= 1.0001; w += 0.05) { con
 // The theme with code colors fixed up: dim (comments) ≥ 4.5:1, syntax ansi ≥ 4.5:1 (the normal or bright
 // variant, whichever contrasts more), plus `lineNo` ≥ 3:1 for gutters and separator text. `prev`: the last result, reused while the colors match.
 function palette(t, prev) {
-  const key = [t.background, t.foreground, t.dim, ...Array.from({ length: 15 }, (_, i) => t[`ansi${i}`])].join();
+  const key = [t.background, t.foreground, t.dim, t.chrome, ...Array.from({ length: 15 }, (_, i) => t[`ansi${i}`])].join();
   if (prev?.key === key) return prev;
   const bg = rgb(t.background), fg = rgb(t.foreground);
   let p = t;
@@ -175,6 +177,9 @@ function palette(t, prev) {
     const [row, word] = dark ? [0.34, 0.62] : [0.24, 0.46];
     Object.assign(p, { delBg: hex(mix(del, bg, row)), addBg: hex(mix(add, bg, row)), delWord: hex(mix(del, bg, word)), addWord: hex(mix(add, bg, word)) });
   } else p = { ...t, lineNo: t.dim, delBg: t.ansi1 + "30", addBg: t.ansi2 + "30", delWord: t.ansi1 + "70", addWord: t.ansi2 + "70" };
+  // Behind the file cards: the side panels' colour, always opaque (it masks the code under the rounded corners).
+  const chrome = rgb(t.chrome);
+  p = { ...p, page: chrome ? hex(chrome) : t.background };
   return { key, p };
 }
 
@@ -213,8 +218,8 @@ export default class DiffView extends View {
     // A tab opened with its own file must not be overwritten by an older request still sitting in shared state.
     this.applied = Math.max(this.req?.ts ?? 0, props()?.path ? shared("wb.diff.request")?.ts ?? 0 : 0); this.thumbDrag = null;
     this.sel = null; this.selecting = false;
-    // Find bar (always shown; ⌘F focuses it, Esc clears it): list = hits { i: row, side, a, b, k } in row order, cur = the current one, fmap = "row:side" → its hits.
-    this.find = { open: true, q: "", list: [], cur: 0, capped: false, rows: null, case: false, word: false, regex: false, bad: false };
+    // Find row under the toolbar (hidden until ⌘F, Ctrl+F or the search button; Esc hides it): list = hits { i: row, side, a, b, k } in row order, cur = the current one, fmap = "row:side" → its hits.
+    this.find = { open: false, q: "", list: [], cur: 0, capped: false, rows: null, case: false, word: false, regex: false, bad: false };
     try { Object.assign(this.find, JSON.parse(localStorage.getItem("wb-diff.find") ?? "{}")); } catch {} this.fmap = null;
     this.findInput = InputState.new({ placeholder: "Find in diff" });
     this.findInput.on("change", (_e, cx) => { this.find.q = this.findInput.value(); this.find.cur = 0; this.runFind(cx, true); });
@@ -267,7 +272,7 @@ export default class DiffView extends View {
     if (key === this.loadedKey && !this.loading) { this.unfold(prev.req.path); this.scrollY = prev.top; }
     else this.load(prev.req, cx);
     const tab = this.shownTab();
-    if (tab) run("tab.rename", { id: tab, name: prev.req.path.split("/").pop() });
+    if (tab) run("tab.rename", { id: tab, name: prev.req.title ?? prev.req.path.split("/").pop() });
     cx.notify();
   }
 
@@ -303,7 +308,7 @@ export default class DiffView extends View {
         if (tracked.length) {
           // Full-file mode: huge context so git emits whole files, aligned, with changes tinted.
           // `commit`: that commit's own change (from the Git panel), not the working tree's.
-          const r = await exec("git", [...READ, "diff", ...(commit ? [`${commit}^!`] : against ? [against] : []), "--no-ext-diff", "--no-color", "--no-renames", mode === "file" ? "-U1000000" : "-U3", "--", ...tracked], { cwd: root, on, timeout: 60000 });
+          const r = await exec("git", [...READ, "diff", ...(commit ? [`${commit}^!`] : against ? [against] : []), "--no-ext-diff", "--no-color", "--no-renames", ...(mode === "file" ? ["-U1000000"] : ["-U3", `--inter-hunk-context=${SMALL}`]), "--", ...tracked], { cwd: root, on, timeout: 60000 });
           if (r.code !== 0) throw new Error(r.stderr.trim() || "git diff failed");
           byPath = splitFiles(r.stdout);
         }
@@ -337,6 +342,9 @@ export default class DiffView extends View {
             file.tail = k >= 3;
           }
         }
+        // A few lines above the first change: git doesn't give them, so read those files (the first 50) to show them.
+        if (mode === "diff") await Promise.all(files.filter((f) => f.hunks.length && f.hunks[0].ns > 1 && f.hunks[0].ns <= SMALL + 1).slice(0, 50)
+          .map(async (f) => { f.text = await this.readNew(req, f.path); }));
         if (gen !== this.gen) return;
         this.files = files; this.loadedKey = this.loadingKey; this.loadingKey = null;
         // The file asked for is always shown open; folds of files no longer listed are dropped.
@@ -354,12 +362,15 @@ export default class DiffView extends View {
   }
 
   // Rows for all files in the current layout, with the revealed context. Rebuilt on load, reveal and layout
-  // change only. Kinds: F file header, N note, @ separator (hidden lines), " " context, x changed pair
+  // change only. Kinds: G page between cards (`cap`: with the bottom edge of the card above), F file header, N note, @ separator (hidden lines), " " context, x changed pair
   // (split), - / + (unified).
   build() {
     const rows = [], heads = [], targets = [], split = this.layout === "split";
     let lw = 20, rw = 20, uw = 20;
+    const gap = (fi) => rows.push({ kind: "G", fi: Math.max(0, fi), cap: fi >= 0 && !this.collapsed.has(this.files[fi].path) });
     this.files.forEach((f, fi) => {
+      // The space above the first card, else below the card before (it belongs to that file).
+      gap(fi - 1);
       heads.push(rows.length);
       rows.push({ kind: "F", fi });
       if (this.collapsed.has(f.path)) return;
@@ -370,8 +381,9 @@ export default class DiffView extends View {
       f.hunks.forEach((h, hi) => {
         // The unchanged gap before this hunk: lines shown below the previous one, a separator, lines above this one.
         const gap = Math.max(0, h.ns - prevNe);
-        const down = hi ? Math.min(f.down[hi - 1] ?? 0, gap) : 0;
+        let down = hi ? Math.min(f.down[hi - 1] ?? 0, gap) : 0;
         const up = Math.min(f.up[hi] ?? 0, gap - down);
+        if (f.text && gap - down - up <= SMALL) down = gap - up; // too few left to hide
         if (down) ctx(prevNe, prevNe + down, prevOff);
         if (gap - down - up > 0) out.push({ sep: true, hi, hidden: gap - down - up, head: h.head });
         if (up) ctx(h.ns - up, h.ns, h.os - h.ns);
@@ -387,7 +399,9 @@ export default class DiffView extends View {
       // Below the last hunk: known once the file's text is read, else offered when the file may go on.
       const last = f.hunks.length - 1;
       if (last >= 0 && f.text) {
-        const gap = Math.max(0, f.text.length + 1 - prevNe), down = Math.min(f.down[last] ?? 0, gap);
+        const gap = Math.max(0, f.text.length + 1 - prevNe);
+        let down = Math.min(f.down[last] ?? 0, gap);
+        if (gap - down <= SMALL) down = gap;
         if (down) ctx(prevNe, prevNe + down, prevOff);
         if (gap > down) out.push({ sep: true, hi: last + 1, hidden: gap - down });
       } else if (last >= 0 && f.tail) out.push({ sep: true, hi: last + 1, hidden: null });
@@ -432,6 +446,7 @@ export default class DiffView extends View {
         }
       }
     });
+    if (this.files.length) gap(this.files.length - 1);
     this.rows = rows; this.heads = heads; this.targets = targets; this.geoCache = null;
     this.leftW = Math.min(2400, lw * CHAR_W + 60); this.rightW = Math.min(2400, rw * CHAR_W + 60);
     this.uniW = Math.min(2400, uw * CHAR_W + 110);
@@ -439,7 +454,7 @@ export default class DiffView extends View {
 
   scrollToFile(path) {
     const fi = this.files.findIndex((f) => f.path === path);
-    if (fi >= 0) this.scrollY = this.yOf(this.heads[fi]);
+    if (fi >= 0) this.scrollY = this.headTop(fi);
   }
 
   // Open a folded file (a click on it in the Changes panel must show its rows).
@@ -451,18 +466,18 @@ export default class DiffView extends View {
     if (p === undefined) return;
     if (!this.collapsed.delete(p)) this.collapsed.add(p);
     this.build();
-    this.scrollY = Math.min(this.scrollY, this.yOf(this.heads[fi]));
+    this.scrollY = Math.min(this.scrollY, this.headTop(fi));
     cx.notify();
   }
 
-  // Fold every file to its header, or open them all; the file on top stays on top.
-  foldAll(fold, cx) {
-    const fi = this.rows[this.indexAt(this.scrollY)]?.fi ?? -1;
-    const delta = fi >= 0 ? this.scrollY - this.yOf(this.heads[fi]) : 0;
-    this.collapsed = fold ? new Set(this.files.map((f) => f.path)) : new Set();
-    this.build();
-    if (fi >= 0) this.scrollY = this.yOf(this.heads[fi]) + (fold ? 0 : delta);
-    cx.notify();
+  // The lines of a file's new side (working tree, or the commit's version); null when it can't be read.
+  async readNew(req, path) {
+    let text = null;
+    if (req.commit) {
+      const r = await exec("git", [...READ, "show", `${req.commit}:${path}`], { cwd: req.root, on: req.on, timeout: 30000 }).catch(() => null);
+      if (r?.code === 0) text = r.stdout;
+    } else text = await readTextFile(`${req.root}/${path}`, { on: req.on }).catch(() => null);
+    return text === null ? null : text.replace(/\n$/, "").split("\n");
   }
 
   // Reveal hidden lines at separator `hi` of file `fi`: "down" below the previous hunk, "up" above the next,
@@ -479,19 +494,15 @@ export default class DiffView extends View {
     if (f.text) { apply(); cx.notify(); return; }
     const gen = this.gen;
     cx.spawn(async (cx) => {
-      let text = null;
-      if (req.commit) {
-        const r = await exec("git", [...READ, "show", `${req.commit}:${f.path}`], { cwd: req.root, on: req.on, timeout: 30000 }).catch(() => null);
-        if (r?.code === 0) text = r.stdout;
-      } else text = await readTextFile(`${req.root}/${f.path}`, { on: req.on }).catch(() => null);
+      const text = await this.readNew(req, f.path);
       if (gen !== this.gen || text === null) return;
-      f.text = text.replace(/\n$/, "").split("\n");
+      f.text = text;
       apply();
       cx.notify();
     });
   }
 
-  // Row geometry: file headers are HEAD tall, other rows ROW, wrapped text rows as many ROWs as their
+  // Row geometry: file headers are HEAD tall, page rows PAD (plus CAP under an open card), other rows ROW, wrapped text rows as many ROWs as their
   // longer side needs. Offsets are prefix sums, cached per (rows, cols).
   geo() {
     const cols = this.wrap ? this.cols : 0, c = this.geoCache;
@@ -501,13 +512,15 @@ export default class DiffView extends View {
     let y = 0;
     for (let i = 0; i < n; i++) {
       const r = this.rows[i];
-      hs[i] = r.kind === "F" ? HEAD : r.kind === "@" || r.kind === "N" ? ROW : (r.left !== undefined ? Math.max(lines(r.left?.text), lines(r.right?.text)) : lines(r.text)) * ROW;
+      hs[i] = r.kind === "F" ? HEAD : r.kind === "G" ? PAD + (r.cap ? CAP : 0) : r.kind === "@" || r.kind === "N" ? ROW : (r.left !== undefined ? Math.max(lines(r.left?.text), lines(r.right?.text)) : lines(r.text)) * ROW;
       ys[i] = y; y += hs[i];
     }
     ys[n] = y;
     return (this.geoCache = { rows: this.rows, cols, row: ROW, ys, hs });
   }
   yOf(i) { return this.geo().ys[Math.max(0, Math.min(i, this.rows.length))]; }
+  // Where file fi starts for scrolling: its header, the first one with the page's space above it.
+  headTop(fi) { return fi === 0 ? 0 : this.yOf(this.heads[fi]); }
   totalH() { return this.geo().ys[this.rows.length]; }
   // The row under vertical offset y.
   indexAt(y) {
@@ -527,8 +540,8 @@ export default class DiffView extends View {
     if (sel && !sel.includes("\n") && sel.length < 200 && sel !== this.find.q) { this.findInput.set_value(sel); this.find.q = sel; this.find.cur = 0; }
     this.find.open = true; this.findInput.focus(); this.runFind(cx, Boolean(this.find.q));
   }
-  // Esc or ×: the text is cleared (the bar stays) and the keyboard goes back to the diff.
-  closeFind(cx) { this.findInput.set_value(""); this.find.q = ""; this.find.cur = 0; this.runFind(cx, false); this.handle.focus(); }
+  // Esc, × or the search button: the row hides, its text is cleared and the keyboard goes back to the diff.
+  closeFind(cx) { this.find.open = false; this.findInput.set_value(""); this.find.q = ""; this.find.cur = 0; this.runFind(cx, false); this.handle.focus(); }
   // Hits over the shown rows' code (headers, separators and notes excluded). A split row of unchanged code shows the same
   // text on both sides: one hit, drawn on both. Rerun by render() when the rows are rebuilt (cached by `rows`); jump moves the view.
   runFind(cx, jump) {
@@ -580,12 +593,15 @@ export default class DiffView extends View {
       .on_click((_e, cx) => { f[flag] = !f[flag]; try { localStorage.setItem("wb-diff.find", JSON.stringify({ case: f.case, word: f.word, regex: f.regex })); } catch {} f.cur = 0; this.runFind(cx, true); }).child(label);
     const options = h_flex().flex_none().rounded(6).border_1().border_color(t.border).overflow_hidden()
       .child(opt("diff-find-case", "Aa", "Match case", "case", true)).child(opt("diff-find-word", "W", "Whole word", "word")).child(opt("diff-find-re", ".*", "Regular expression", "regex"));
-    // The field gives up width first (210 → 90) when the toolbar is narrow.
-    return h_flex().flex_shrink(1).min_w(0).gap(6).items_center()
-      .child(div().id("diff-find").h(24).w(210).flex_shrink(1).min_w(90).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
+    return h_flex().h(34).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(div().id("diff-find").h(24).flex_1().min_w(80).max_w(360).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_key_down((e, cx) => { if (e.keystroke === "escape") { this.closeFind(cx); cx.stop_propagation(); } })
-        .child(Input.new(this.findInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
+        .child(Input.new(this.findInput).flex_1().h_full().text_size(12).text_color(t.foreground))
+        // Inside the field, so it isn't read as a second tab close.
+        .child(div().id("diff-find-close").size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close find (Esc)")
+          .on_click((_e, cx) => this.closeFind(cx)).child(svg("mods/wb-diff/icons/close.svg").size(10))))
       .child(options)
       .child(div().flex_none().text_size(11).text_color(f.bad ? t.ansi1 : t.dim).child(f.bad ? "Invalid regex" : f.q ? (n ? `${f.cur + 1}/${n}${f.capped ? "+" : ""}` : "No results") : ""))
       .child(btn("diff-find-prev", "↑", "Previous (⇧Enter)", (cx) => this.stepFind(-1, cx)))
@@ -608,9 +624,9 @@ export default class DiffView extends View {
   jumpFile(dir, cx) {
     if (!this.heads.length) return;
     const fi = this.rows[this.indexAt(this.scrollY)]?.fi ?? 0;
-    const atHead = this.yOf(this.heads[fi]) >= this.scrollY - 1;
+    const atHead = this.headTop(fi) >= this.scrollY - 1;
     const to = dir > 0 ? Math.min(this.heads.length - 1, fi + 1) : atHead ? Math.max(0, fi - 1) : fi;
-    this.scrollY = this.yOf(this.heads[to]);
+    this.scrollY = this.headTop(to);
     cx.notify();
   }
 
@@ -672,7 +688,7 @@ export default class DiffView extends View {
   // Code text of row i in a column; null for headers, separators, notes and a split row's empty side.
   textOf(i, side) {
     const r = this.rows[i];
-    if (!r || r.kind === "F" || r.kind === "@" || r.kind === "N") return null;
+    if (!r || r.kind === "G" || r.kind === "F" || r.kind === "@" || r.kind === "N") return null;
     return side === "unified" ? r.text ?? "" : r[side]?.text ?? null;
   }
   // The character under a point of a column's content (x, y in px, y already scrolled).
@@ -713,7 +729,7 @@ export default class DiffView extends View {
   // overlay draws them across the whole view.
   row(i, t, name, width, h, sel) {
     const r = this.rows[i];
-    if (r.kind === "F" || r.kind === "@" || r.kind === "N") return div().w(width).h(h).flex_none();
+    if (r.kind === "G" || r.kind === "F" || r.kind === "@" || r.kind === "N") return div().w(width).h(h).flex_none();
     const f = this.files[r.fi], sr = this.selRange(sel, i, name);
     const src = (open) => ({ lang: f?.lang, path: f?.path ?? "", open });
     // Changed rows get a red/green wash; the words that changed inside a removed/added pair a stronger one.
@@ -743,7 +759,9 @@ export default class DiffView extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (!gone) this.openInFiles(f.path, cx); })
       .child(svg("mods/wb-diff/icons/open-file.svg").size(13));
-    return h_flex().id(`head-${fi}`).size_full().px(12).gap(8).items_center().bg(t.raised).border_y(1).border_color(t.border).cursor_pointer()
+    // The page colour behind it shows at the rounded corners. A folded card is only its header.
+    return div().size_full().bg(t.page).child(h_flex().id(`head-${fi}`).size_full().px(12).gap(8).items_center().bg(t.raised)
+      .border_1().border_color(t.border).map((e) => (folded ? e.rounded(CAP) : e.rounded_t(CAP))).cursor_pointer()
       .tooltip(folded ? "Show this file's changes" : "Fold this file")
       .on_click((_e, cx) => this.toggleFile(fi, cx))
       .child(svg(`mods/wb-diff/icons/${folded ? "chevron-right" : "chevron-down"}.svg`).size(12).flex_none().text_color(t.muted))
@@ -752,7 +770,7 @@ export default class DiffView extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(slash > 0 ? f.path.slice(0, slash) : ""))
       .when(f.plus > 0, (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi2).child(`+${f.plus}`)))
       .when(f.minus > 0, (e) => e.child(div().flex_none().text_size(11).text_color(t.ansi1).child(`−${f.minus}`)))
-      .child(open);
+      .child(open));
   }
 
   // Opens the file in files-copy's tab for this space. Contract: the request goes through files-copy's
@@ -798,6 +816,8 @@ export default class DiffView extends View {
 
   overlayRow(i, t) {
     const r = this.rows[i];
+    if (r.kind === "G") return div().size_full().bg(t.page)
+      .when(r.cap, (e) => e.child(div().w_full().h(CAP).bg(t.background).rounded_b(CAP).border_x(1).border_b(1).border_color(t.border)));
     if (r.kind === "F") return this.fileHead(r.fi, t);
     if (r.kind === "@") return this.separator(r, t);
     return h_flex().size_full().px(12).items_center().text_size(11).text_color(t.dim).child(r.text);
@@ -817,8 +837,9 @@ export default class DiffView extends View {
     const t = this.pal.p;
     const r = this.req, split = this.layout === "split";
     const z = settings().zoom || 1, H = this.viewH || 400;
-    // Wrapped, a side is as wide as its half of the view (unified: the whole view), in characters.
-    const colW = split ? Math.max(200, (this.viewW - 1) / 2) : Math.max(300, this.viewW);
+    // Wrapped, a side is as wide as its half of the card (unified: the whole card), in characters.
+    const pad = this.viewW < 560 ? PAD_TINY : PAD, cardW = this.viewW - 2 * pad;
+    const colW = split ? Math.max(200, (cardW - 1) / 2) : Math.max(300, cardW);
     this.cols = Math.max(10, Math.floor((colW - (split ? 56 : 96)) / CHAR_W));
     const wrapOption = layoutOptions()?.wrap_lines;
     if (wrapOption !== this.wrapOption) { this.wrapOption = wrapOption; if (wrapOption !== undefined && wrapOption !== this.wrap) this.toggleWrap(); }
@@ -852,17 +873,17 @@ export default class DiffView extends View {
     const setLayout = (l) => (cx) => {
       if (this.layout === l) return;
       // Keep the file on top where it was, as near as the other layout's rows allow.
-      const delta = fi >= 0 ? off - this.yOf(this.heads[fi]) : 0;
+      const delta = fi >= 0 ? off - this.headTop(fi) : 0;
       this.layout = l;
       try { localStorage.setItem("wb-diff.layout", l); } catch {}
       this.build();
-      if (fi >= 0) this.scrollY = this.yOf(this.heads[fi]) + delta;
+      if (fi >= 0) this.scrollY = this.headTop(fi) + delta;
       cx.notify();
     };
     // Reload the diff, with the file list asked again from git (the panel's list was taken when the file was clicked).
     const refresh = (cx) => {
       if (!this.req || this.loading) return;
-      this.load(this.req, cx, cf?.path ?? this.req.path, { delta: fi >= 0 ? Math.max(0, off - this.yOf(this.heads[fi])) : 0 });
+      this.load(this.req, cx, cf?.path ?? this.req.path, { delta: fi >= 0 ? Math.max(0, off - this.headTop(fi)) : 0 });
       cx.notify();
     };
     const toggleWrap = (cx) => {
@@ -907,17 +928,23 @@ export default class DiffView extends View {
         })
         .child(v_flex().absolute().left(0).top(g.ys[first] - off).children(Array.from({ length: Math.max(0, last - first) }, (_, k) => this.row(first + k, t, name, width, g.hs[first + k], sel))))); };
     // Headers, notes and separators across both columns, at their rows' places.
-    const overlay = [];
+    // `overlay`: separators and notes; `frame` over them: the cards' side edges, then headers and the page between cards.
+    const overlay = [], side = () => div().absolute().top(0).bottom(0).w(1).bg(t.border), frame = [side().left(0), side().right(0)];
+    if (total - off < H) frame.push(div().absolute().left(0).right(0).top(total - off).bottom(0).bg(t.page));
     for (let i = first; i < last; i++) {
       const k = this.rows[i].kind;
-      if (k === "F" || k === "@" || k === "N") overlay.push(div().absolute().left(0).right(0).top(g.ys[i] - off).h(g.hs[i]).child(this.overlayRow(i, t)));
+      if (k === "G" || k === "F" || k === "@" || k === "N") (k === "G" || k === "F" ? frame : overlay).push(div().absolute().left(0).right(0).top(g.ys[i] - off).h(g.hs[i]).child(this.overlayRow(i, t)));
     }
-    // The top file's header stays pinned while its rows scroll, pushed up by the next file's header.
+    // The top file's header stays pinned while its rows scroll, pushed up by its card's end.
     if (fi >= 0 && g.ys[this.heads[fi]] < off) {
-      const next = this.heads[fi + 1], top = next === undefined ? 0 : Math.min(0, g.ys[next] - off - HEAD);
-      overlay.push(div().absolute().left(0).right(0).top(top).h(HEAD).child(this.fileHead(fi, t)));
+      const end = (this.heads[fi + 1] ?? n) - 1, top = Math.min(0, g.ys[end] - off - HEAD);
+      frame.push(div().absolute().left(0).right(0).top(top).h(HEAD).child(this.fileHead(fi, t)));
     }
     const nf = this.files.length;
+    // The toolbar on a small screen: compact (a tab on a 14" MacBook between the side panels) tightens the spacing;
+    // tiny (a split there) also drops the change counter and the icon.
+    const compact = this.viewW < 900, tiny = this.viewW < 560, nt = this.targets.length;
+    const count = nt ? `${passed}/${nt}` : "";
     return v_flex().id("diff-view").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => {
         const down = e.key === "down", up = e.key === "up";
@@ -925,34 +952,32 @@ export default class DiffView extends View {
         else if ((down || up) && e.modifiers.alt) { this.jump(down ? 1 : -1, cx); cx.stop_propagation(); }
         else if (e.key === "c" && e.modifiers.platform) { const s = this.selectedText(); if (s) { cx.write_to_clipboard(s); cx.stop_propagation(); } }
         else if (e.key === "f" && (e.modifiers.platform || e.modifiers.control)) { this.openFind(cx); cx.stop_propagation(); }
-        else if (e.key === "escape" && this.find.q) { this.closeFind(cx); cx.stop_propagation(); }
+        else if (e.key === "escape" && this.find.open) { this.closeFind(cx); cx.stop_propagation(); }
         // Esc closes the diff tab on screen, and only a diff tab: anywhere else the key is left alone.
         else if (e.key === "escape") { const tab = this.shownTab(); if (tab) { run("tab.close", { id: tab, confirmed: true }); cx.stop_propagation(); } }
       })
       .on_mouse_down("back", (_e, cx) => this.step(-1, cx)).on_mouse_down("forward", (_e, cx) => this.step(1, cx))
       // Takes the keyboard on any press, so Alt+↑/↓ reach it.
       .on_mouse_down("left", () => this.handle.focus())
-      .child(h_flex().h(42).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
-        .child(svg("mods/wb-diff/icons/diff.svg").size(14).text_color(t.muted))
-        .child(div().flex_none().max_w(260).truncate().font_semibold().child((top?.path ?? r?.path)?.split("/").pop() ?? "Diff"))
+      .child(h_flex().h(42).flex_none().px(compact ? 8 : 12).gap(compact ? 4 : 6).items_center().border_b(1).border_color(t.border)
+        .when(!tiny, (e) => e.child(svg("mods/wb-diff/icons/diff.svg").size(14).flex_none().text_color(t.muted)))
+        .child(div().flex_shrink(1).min_w(60).max_w(260).truncate().font_semibold().child((top?.path ?? r?.path)?.split("/").pop() ?? "Diff"))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(nf > 1 && ci >= 0 ? `file ${ci + 1} of ${nf}` : (top?.path ?? r?.path ?? "").includes("/") ? (top?.path ?? r.path).replace(/\/[^/]*$/, "") : ""))
-        .when(n > 0, (e) => e.child(this.findBar(t)))
+        .when(n > 0, (e) => e.child(group([cell("diff-find-toggle", "search", "Find in diff (⌘F)", this.find.open, true, (cx) => this.find.open ? this.closeFind(cx) : this.openFind(cx))])))
         .when(whole, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child("new file")))
         .when(Boolean(r), (e) => e.child(group([cell("refresh", "refresh", r.commit ? "Reload the diff" : "Refresh: reload the diff and pick up new or reverted files", false, !this.loading, refresh)])))
         .child(group([cell("wrap", "wrap", "Wrap long lines", this.wrap, true, toggleWrap)]))
         .child(group([cell("layout-split", "split", "Side by side", split, true, setLayout("split")),
           cell("layout-unified", "unified", "Unified", !split, true, setLayout("unified"))]))
-        .when(nf > 1, (e) => e.child(group([
-          cell("fold-all", "collapse-all", "Fold all files", false, this.collapsed.size < nf, (cx) => this.foldAll(true, cx)),
-          cell("unfold-all", "expand-files", "Show all files", false, this.collapsed.size > 0, (cx) => this.foldAll(false, cx))])))
         .when(!whole, (e) => e
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(this.targets.length ? (passed ? `change ${passed} of ${this.targets.length}` : `${this.targets.length} ${this.targets.length === 1 ? "change" : "changes"}`) : ""))
+          .when(!tiny, (e) => e.child(div().id("diff-count").flex_none().text_size(11).text_color(t.dim).tooltip("Change at the top of the view, of all changes").child(count)))
           .child(group([cell("mode-diff", "diff", "Changed hunks only", this.mode === "diff", true, setMode("diff")),
             cell("mode-file", "file", "Whole files, changes highlighted", this.mode === "file", true, setMode("file"))]))
           .child(group([cell("diff-prev", "chevron-left", "Previous change (Alt+↑; previous file: Alt+Shift+↑)", false, this.targets.length > 0, (cx) => this.jump(-1, cx)),
             cell("diff-next", "chevron-right", "Next change (Alt+↓; next file: Alt+Shift+↓)", false, this.targets.length > 0, (cx) => this.jump(1, cx))])))
         .child(div().id("diff-close").w(26).h(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close").on_mouse_down("left", stop).on_click(() => { const tab = this.shownTab(); if (tab) run("tab.close", { id: tab, confirmed: true }); }).child(svg("mods/wb-diff/icons/close.svg").size(12))))
-      .child(div().id("diff-body").flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(FONT)
+      .when(n > 0 && this.find.open, (e) => e.child(this.findBar(t)))
+      .child(div().id("diff-body").bg(t.page).flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(FONT)
         .on_size_change((s, cx) => { const h = s.height / z, w = s.width / z; if (h !== this.viewH || w !== this.viewW) { this.viewH = h; this.viewW = w; cx.notify(); } })
         .on_hover((hovered, cx) => {
           if (hovered !== Boolean(this.overView)) { this.overView = hovered; cx.notify(); } // the scrollbar shows while it is over the view
@@ -964,12 +989,13 @@ export default class DiffView extends View {
           if (Math.abs(ev.delta.y) < Math.abs(ev.delta.x)) return;
           scroll(off - ev.delta.y / z); cx.stop_propagation(); cx.notify();
         })
-        .when(n > 0 && split, (e) => e.child(h_flex().size_full()
-          .child(column("left", this.wrap ? colW : this.leftW))
-          .child(div().w(1).h_full().flex_none().bg(t.border))
-          .child(column("right", this.wrap ? colW : this.rightW))))
-        .when(n > 0 && !split, (e) => e.child(h_flex().size_full().child(column("unified", this.wrap ? colW : this.uniW))))
-        .children(overlay)
+        .when(n > 0, (e) => e.child(div().absolute().top(0).bottom(0).left(pad).right(pad).overflow_hidden().bg(t.background)
+          .child(split ? h_flex().size_full()
+            .child(column("left", this.wrap ? colW : this.leftW))
+            .child(div().w(1).h_full().flex_none().bg(t.border))
+            .child(column("right", this.wrap ? colW : this.rightW))
+            : h_flex().size_full().child(column("unified", this.wrap ? colW : this.uniW)))
+          .children(overlay).children(frame)))
         .when(!n, (e) => e.child(div().p(12).text_color(t.dim).child(this.error || (this.loading ? "Loading diff…" : r ? "No text changes" : "Open a changed file from the Changes panel"))))
         // The scrollbar (./scrollbar.js, copy of lib/scrollbar.js), shown while the pointer is over the view or the
         // thumb is dragged.
