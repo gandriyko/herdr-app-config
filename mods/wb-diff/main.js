@@ -6,7 +6,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
+import { languageFor, nextOpen, editorHighlight, codePalette } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { scrollbar, follow } from "./scrollbar.js";
 import { firstRequest } from "./tab-request.js";
@@ -159,8 +159,11 @@ const mix = (a, b, w) => a.map((x, i) => x * w + b[i] * (1 - w)); // w of a, the
 const lift = (c, fg, bg, min) => { for (let w = 0; w <= 1.0001; w += 0.05) { const v = mix(fg, c, w); if (contrast(v, bg) >= min) return v; } return fg; };
 // The theme with code colors fixed up: dim (comments) ≥ 4.5:1, syntax ansi ≥ 4.5:1 (the normal or bright
 // variant, whichever contrasts more), plus `lineNo` ≥ 3:1 for gutters and separator text. `prev`: the last result, reused while the colors match.
+// A theme may name its own diff colours (DIFF_KEYS, themes/github-*.json); they are taken as they are, not mixed or lifted.
+const DIFF_KEYS = ["diff_add", "diff_del", "diff_add_word", "diff_del_word", "diff_add_num", "diff_del_num", "diff_hunk"];
+const MD_KEYS = ["md_comment", "md_keyword", "md_string", "md_constant", "md_function", "md_tag", "md_variable", "md_tip", "md_caution", "md_warning"];
 function palette(t, prev) {
-  const key = [t.background, t.foreground, t.dim, t.chrome, ...Array.from({ length: 15 }, (_, i) => t[`ansi${i}`])].join();
+  const key = [t.background, t.foreground, t.dim, t.chrome, ...DIFF_KEYS.map((k) => t[k]), ...MD_KEYS.map((k) => t[k]), ...Array.from({ length: 15 }, (_, i) => t[`ansi${i}`])].join();
   if (prev?.key === key) return prev;
   const bg = rgb(t.background), fg = rgb(t.foreground);
   let p = t;
@@ -177,9 +180,14 @@ function palette(t, prev) {
     const [row, word] = dark ? [0.34, 0.62] : [0.24, 0.46];
     Object.assign(p, { delBg: hex(mix(del, bg, row)), addBg: hex(mix(add, bg, row)), delWord: hex(mix(del, bg, word)), addWord: hex(mix(add, bg, word)) });
   } else p = { ...t, lineNo: t.dim, delBg: t.ansi1 + "30", addBg: t.ansi2 + "30", delWord: t.ansi1 + "70", addWord: t.ansi2 + "70" };
+  // The theme's own diff colours: rows, changed words, the line numbers' strip, separators, and +/- counts and status letters.
+  if (t.diff_add && t.diff_del) Object.assign(p, { addBg: t.diff_add, delBg: t.diff_del, addWord: t.diff_add_word ?? t.diff_add, delWord: t.diff_del_word ?? t.diff_del,
+    addNum: t.diff_add_num, delNum: t.diff_del_num, hunkBg: t.diff_hunk, dim: t.dim, lineNo: t.dim,
+    ansi1: t.md_caution ?? p.ansi1, ansi2: t.md_tip ?? p.ansi2, ansi3: t.md_warning ?? p.ansi3 });
   // Behind the file cards: the side panels' colour, always opaque (it masks the code under the rounded corners).
   const chrome = rgb(t.chrome);
   p = { ...p, page: chrome ? hex(chrome) : t.background };
+  p.syntax = {}; // codePalette() per language mode, filled by spans()
   return { key, p };
 }
 
@@ -632,7 +640,7 @@ export default class DiffView extends View {
 
   // One source line as colored spans, in Files' (the editor's) colours; plain when long or unknown.
   // `src`: { lang, path, open } — the file's language and path, the docstring open at the line's start.
-  spans(text, src, t, marks) { return markSpans(!src.lang || text.length > 600 ? [{ text }] : editorHighlight(text, src.lang, t, src.path, src.open), marks?.ranges, marks?.bg); }
+  spans(text, src, t, marks) { return markSpans(!src.lang || text.length > 600 ? [{ text }] : editorHighlight(text, src.lang, (t.syntax[src.lang.mode] ??= codePalette(t, src.lang)), src.path, src.open), marks?.ranges, marks?.bg); }
   span(p) { return div().when(Boolean(p.color), (e) => e.text_color(p.color)).when(Boolean(p.bg), (e) => e.bg(p.bg)).child(p.text); }
   // The selected [a, b) of a line of `len` chars as a box behind the text. A box, not a cut into spans: cutting
   // breaks ligatures and kerning, so the text jumped as the selection moved. b Infinity also shades the newline.
@@ -723,7 +731,11 @@ export default class DiffView extends View {
     }
     return out.join("\n");
   }
-  num(n, t) { return div().w(30).flex_none().text_right().text_size(11).text_color(t.lineNo).child(n === null || n === undefined ? "" : String(n)); }
+  // `on`: a changed row whose numbers stand on the theme's own strip (numStrip), in the text colour as on GitHub.
+  num(n, t, on) { return div().w(30).flex_none().text_right().text_size(11).text_color(on ? t.foreground : t.lineNo).child(n === null || n === undefined ? "" : String(n)); }
+
+  // The darker strip behind a changed row's line numbers, `w` wide, up to the middle of the gap before the code.
+  numStrip(color, w) { return div().absolute().top(0).bottom(0).left(0).w(w).bg(color); }
 
   // One row of a code column. Headers, notes and separators leave a blank of their height here: the
   // overlay draws them across the whole view.
@@ -737,15 +749,19 @@ export default class DiffView extends View {
     if (name === "unified") {
       const del = r.kind === "-", add = r.kind === "+";
       if ((del || add) && r.pair && r.words === undefined) { const w = wordDiff(del ? r.text : r.pair.text, del ? r.pair.text : r.text); r.words = w ? w[del ? 0 : 1] : null; r.pair.words = w ? w[del ? 1 : 0] : null; }
-      return h_flex().w(width).h(h).flex_none().gap(10).when(del || add, (e) => e.bg(del ? t.delBg : t.addBg))
-        .child(this.num(r.o, t)).child(this.num(r.n, t))
+      const strip = del ? t.delNum : add ? t.addNum : null;
+      return h_flex().relative().w(width).h(h).flex_none().gap(10).when(del || add, (e) => e.bg(del ? t.delBg : t.addBg))
+        .when(Boolean(strip), (e) => e.child(this.numStrip(strip, 75)))
+        .child(this.num(r.o, t, strip)).child(this.num(r.n, t, strip))
         .child(this.code(r.text, src(r.open), t, r.words ? { ranges: r.words, bg: del ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:unified`)));
     }
     const c = r[name], left = name === "left";
     if (r.kind === "x" && r.left && r.right && r.words === undefined) r.words = wordDiff(r.left.text, r.right.text);
     const on = r.kind === "x" && c;
-    return h_flex().w(width).h(h).flex_none().gap(10).when(Boolean(on), (e) => e.bg(left ? t.delBg : t.addBg))
-      .child(this.num(c?.num, t))
+    const strip = on ? (left ? t.delNum : t.addNum) : null;
+    return h_flex().relative().w(width).h(h).flex_none().gap(10).when(Boolean(on), (e) => e.bg(left ? t.delBg : t.addBg))
+      .when(Boolean(strip), (e) => e.child(this.numStrip(strip, 35)))
+      .child(this.num(c?.num, t, strip))
       .child(this.code(c ? c.text : "", src(c?.open), t, on && r.words ? { ranges: r.words[left ? 0 : 1], bg: left ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:${name}`)));
   }
 
@@ -809,7 +825,7 @@ export default class DiffView extends View {
         !tail && btn("up", "expand-up", `Show ${STEP} more lines above the change below`),
         tail && btn("all", "expand-all", "Show the rest of the file")].filter(Boolean);
     const label = r.hidden === null ? "more lines below" : `${r.hidden} hidden ${r.hidden === 1 ? "line" : "lines"}`;
-    return h_flex().size_full().px(8).gap(4).items_center().bg(t.raised).text_color(t.dim).text_size(11).overflow_hidden().whitespace_nowrap()
+    return h_flex().size_full().px(8).gap(4).items_center().bg(t.hunkBg ?? t.raised).text_color(t.dim).text_size(11).overflow_hidden().whitespace_nowrap()
       .children(btns).child(div().flex_none().pl(4).child(label))
       .when(Boolean(r.head), (e) => e.child(div().flex_1().min_w(0).pl(8).truncate().child(r.head)));
   }

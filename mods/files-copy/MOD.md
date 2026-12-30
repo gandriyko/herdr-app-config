@@ -146,8 +146,8 @@ A Python triple-quoted string (docstring) may span lines: the view works out onc
 one, so its text is drawn as a comment with plain quotes on every line, and a backtick is no quote in Python.
 
 Colours come from the current theme (`ansi1`–`ansi6`, `dim`, `foreground`), in the own view and in the editor. A theme
-may name GitHub's own colours for rendered Markdown (`md_code`, `md_note`…`md_caution`, `md_comment`, `md_keyword`,
-`md_string`, `md_constant`, `md_function`, `md_tag` in its `colors`, as `themes/github-*.json` do). The editor
+may name GitHub's own colours for rendered Markdown and for code in both views (`md_code`, `md_note`…`md_caution`, `md_comment`, `md_keyword`,
+`md_string`, `md_constant`, `md_function`, `md_tag`, `md_variable` in its `colors`, as `themes/github-*.json` do). The editor
 gets every syntax key (operators, booleans, escapes, variables, punctuation, and the Markdown keys heading, code, strong,
 emphasis, link, quote and list in the own view's Markdown colours), since a key left out falls back to its
 built-in dark palette. After a theme change the own view redraws in the new colours; an open editor keeps its colours

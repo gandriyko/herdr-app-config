@@ -20,12 +20,11 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { exec, appHome, settings, agents, spaces, run, notify } from "herdr";
-import { languageFor, nextOpen, editorHighlight } from "./highlight.js";
+import { languageFor, nextOpen, editorHighlight, codePalette } from "./highlight.js";
 
 // A theme may name GitHub's own colours for rendered Markdown (md_code, md_note…md_caution, md_comment, md_keyword,
-// md_string, md_constant, md_function, md_tag: themes/github-*.json); without them the theme's palette draws it.
-const codePalette = (t, lang) => !t.md_keyword ? t : { ...t, ansi1: t.md_constant, ansi2: t.md_string, ansi3: t.md_constant,
-  ansi4: /^(html|xml|svg|vue|svelte|jinja|twig)$/.test(lang) ? t.md_tag : t.md_function, ansi5: t.md_keyword, ansi6: t.md_constant, dim: t.md_comment };
+// md_string, md_constant, md_function, md_tag, md_variable: themes/github-*.json; codePalette() in highlight.js);
+// without them the theme's palette draws it.
 
 // a toward b by w (0..1), both "#rrggbb"; a when either isn't.
 export function mixHex(a, b, w) {
@@ -540,7 +539,7 @@ export class Markdown {
   // TextView has one colour for all its text, so it lies transparent under the coloured rows: it takes the mouse and
   // paints the selection. Both must keep the same font, size and line height.
   mdCode(b, key, id, t, cx) {
-    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`, p = codePalette(t, b.lang), row = Math.round(this.size * 0.85 * 1.45);
+    const lang = b.lang && languageFor(`x.${b.lang}`), path = `x.${b.lang}`, p = codePalette(t, lang), row = Math.round(this.size * 0.85 * 1.45);
     let open = null; // a docstring that runs over lines
     const rows = b.code.split("\n").map(line => {
       const at = open;

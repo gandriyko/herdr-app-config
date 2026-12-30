@@ -38,6 +38,14 @@
     "md_string": "#a5d6ff",
     "md_constant": "#79c0ff",
     "md_function": "#d2a8ff",
-    "md_tag": "#7ee787"
+    "md_tag": "#7ee787",
+    "md_variable": "#ffa657",
+    "diff_add": "#12261e",
+    "diff_del": "#25171c",
+    "diff_add_word": "#1d572d",
+    "diff_del_word": "#792e2e",
+    "diff_add_num": "#1c4428",
+    "diff_del_num": "#542426",
+    "diff_hunk": "#111d2e"
   }
 }

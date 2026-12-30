@@ -3,7 +3,12 @@
 `themes/*.json`, picked in Herdr's theme menu (or `herdr-app do app.theme --name <name>`). Text colours keep at least
 4.5:1 contrast with the theme's backgrounds (WCAG AA), so some differ from the palette they are named after; the
 terminal colours too. `github-light` and `github-dark` use GitHub's own values (not adjusted), and add `md_*` colours
-so that rendered Markdown (`lib/markdown.js`) matches GitHub's.
+so that rendered Markdown (`lib/markdown.js`) and code (`codePalette` in `lib/highlight.js`) match GitHub's.
+
+Optional `diff_*` colours set `wb-diff`'s own: `diff_add` / `diff_del` (rows; both are needed for any to apply),
+`diff_add_word` / `diff_del_word` (changed words), `diff_add_num` / `diff_del_num` (behind the line numbers) and
+`diff_hunk` (separators). Without them `wb-diff` mixes them from the theme's red and green. The values come from Primer
+(`diffBlob-*` in `@primer/primitives`); the dark ones are its see-through colours flattened onto the background.
 
 - `amber-paper` pairs a warm paper background with amber accents.
 - `deep-lagoon` uses deep teal surfaces and bright turquoise accents.

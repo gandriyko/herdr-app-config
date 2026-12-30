@@ -3,7 +3,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Editor, Input, InputState, EditorState } from "gpui-base";
 import { spaces, panes, exec, readTextFile, writeTextFile, theme, settings, window, run, shared, setShared, props, openOverlay, layoutOptions } from "herdr";
-import { languageFor, nextOpen, editorHighlight, editorSyntax } from "./highlight.js";
+import { languageFor, nextOpen, editorHighlight, editorSyntax, codePalette } from "./highlight.js";
 import { Markdown, mdVisible, mixHex } from "./markdown.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { REQUEST, PLACE, NAV } from "./open.js";
@@ -331,7 +331,7 @@ export class FileTab {
     const language = name.startsWith(".env") || ext === "env" ? (balanced(this.text) ? "bash" : "text") : LANG[ext] ?? ext;
     this.code = EditorState.new({ language, readonly: !this.editable, value: this.text,
       font_family: settings().font_family, font_size: FONT, soft_wrap: this.wrap,
-      syntax: editorSyntax(t) });
+      syntax: editorSyntax(codePalette(t, languageFor(path))) });
     this.code.on("change", (_e, cx) => {
       const dirty = this.code.value() !== this.text;
       if (dirty !== this.dirty) { this.dirty = dirty; if (dirty) this.status = null; cx.notify(); }
@@ -484,7 +484,7 @@ export class FileTab {
   // One line's colored pieces: the hovered name underlined, the marked one and the find hits tinted.
   lineSpans(i, t, from = 0, to = Infinity) {
     const lang = this.lang ??= languageFor(this.req.path) ?? (/\.(py|md|markdown)$/i.test(this.req.path) || this.req.path.split("/").pop().startsWith(".env") ? PY : null);
-    const spans = this.spans[i] ??= !lang || this.lines[i].length > 1000 ? [{ text: this.lines[i] }] : editorHighlight(this.lines[i], lang, t, this.req.path, this.openAt(i, lang));
+    const spans = this.spans[i] ??= !lang || this.lines[i].length > 1000 ? [{ text: this.lines[i] }] : editorHighlight(this.lines[i], lang, codePalette(t, lang), this.req.path, this.openAt(i, lang));
     const ms = this.fmap?.get(i) ?? [], cuts = [this.hover, this.mark].filter(w => w?.line === i).concat(ms);
     const inside = (w, a, b) => w?.line === i && a >= w.start && b <= w.end;
     const out = [];
@@ -1020,7 +1020,7 @@ export class FileTab {
     const t = theme();
     // Another theme: the cached coloured lines are redone in its colours. The open editor keeps its colours
     // until the file is opened again (its syntax is fixed when it is made).
-    const themeKey = [t.foreground, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join();
+    const themeKey = [t.foreground, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6, t.md_comment, t.md_keyword, t.md_string, t.md_constant, t.md_function, t.md_tag, t.md_variable].join();
     if (themeKey !== this.themeKey) { this.themeKey = themeKey; this.spans = []; }
     this.retitle(this.tabChanges(), cx); this.pickRequest(cx); this.pickNav(cx);
     const wrap = layoutOptions()?.wrap_lines;
