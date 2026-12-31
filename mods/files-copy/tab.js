@@ -502,7 +502,9 @@ export class FileTab {
           // The current hit: solid yellow with the background colour as text (syntax colours, often yellow strings, vanish on it).
           .when(Boolean(ms.length) && ms.some(m => a >= m.start && b <= m.end), el => ms.find(m => a >= m.start && b <= m.end).k === this.find.cur
             ? el.bg(t.ansi3).text_color(t.background).rounded(2) : el.bg(t.ansi3 + "55").rounded(2))
-          .child(s.text.slice(a - pos, b - pos)));
+          .child(s.text.slice(a - pos, b - pos))
+          // Bold: drawn twice, 0.6 px apart. A code font may have no bold face (Monaco), and its columns stay in place.
+          .when(Boolean(s.bold), el => el.relative().child(div().absolute().top(0).left(0.6).child(s.text.slice(a - pos, b - pos)))));
       }
       pos = end;
     }

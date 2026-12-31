@@ -26,6 +26,7 @@ const SH = code({ line: ["#"], block: false, keywords: kw(SH_KW), types: NONE, v
 const HCL = code({ line: ["#", "//"], keywords: kw(HCL_KW), types: NONE });
 const SQL = code({ line: ["--", "#"], keywords: kw(SQL_KW), types: NONE, ci: true });
 const DATA = (line) => code({ line, block: false, keywords: kw("true false null yes no on off"), types: NONE });
+const YAML = { ...DATA(["#"]), yaml: true };
 const ENV = { mode: "env", line: ["#"] };
 const MARKUP = { mode: "markup", twig: false };
 const TWIG = { mode: "markup", twig: true };
@@ -41,7 +42,7 @@ const LANGS = {
   sh: SH, bash: SH, zsh: SH, fish: SH, env: ENV,
   tf: HCL, tfvars: HCL, hcl: HCL,
   sql: SQL,
-  json: DATA([]), json5: DATA(["//"]), jsonc: DATA(["//"]), yml: DATA(["#"]), yaml: DATA(["#"]), toml: DATA(["#"]), ini: DATA([";", "#"]), neon: DATA(["#"]),
+  json: DATA([]), json5: DATA(["//"]), jsonc: DATA(["//"]), yml: YAML, yaml: YAML, toml: DATA(["#"]), ini: DATA([";", "#"]), neon: DATA(["#"]),
   html: { ...MARKUP, mixed: true, inner: JS }, htm: { ...MARKUP, mixed: true, inner: JS },
   xml: MARKUP, svg: MARKUP, xsd: MARKUP, xlf: MARKUP, plist: MARKUP,
   vue: { ...MARKUP, mixed: true, inner: JS }, svelte: { ...MARKUP, mixed: true, inner: JS },
@@ -128,7 +129,13 @@ function segments(text, lang) {
 
 const CODE_TOKEN = /(\s+)|("""(?:[^\\]|\\.)*?(?:"""|$)|'''(?:[^\\]|\\.)*?(?:'''|$)|"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|(\b0x[0-9a-fA-F]+\b|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}?)|(@[A-Za-z_][\w.]*)|(<\?php|<\?=|\?>)|([A-Za-z_][A-Za-z0-9_]*)|(.)/g;
 
+// A YAML key (after any "- "), up to its colon. A plain key has no spaces or quotes, so a sentence or a command is no key.
+// ponytail: lines are read one by one, so a "word: ..." line inside a block scalar (|, >) is coloured as a key too.
+const YAML_KEY = /^(\s*(?:-\s+)*)("[^"]*"|'[^']*'|[^\s#"'{}[\],&*!|>%@`][^\s"'{}]*?)(?=\s*:(?:\s|$))/;
+
 function codeLine(text, lang, t, out, open) {
+  const key = lang.yaml && t.md_tag && YAML_KEY.exec(text); // coloured only where the theme names the colour, as on GitHub
+  if (key) { push(out, key[1], null); out.push({ text: key[2], color: t.md_tag, keep: true }); text = text.slice(key[0].length); }
   if (open && lang.triple) { // the line starts inside a triple-quoted string: up to its close (or all of it) is that string
     const e = closeAt(text, 0, open);
     push(out, e < 0 ? text : text.slice(0, e), t.ansi2, true);
@@ -215,7 +222,8 @@ function cssLine(text, lang, t, out) {
 }
 
 function mdLine(text, t, out) {
-  if (/^\s*#{1,6}\s/.test(text)) return push(out, text, t.ansi4);
+  // Bold too where the theme names GitHub's syntax colours.
+  if (/^\s*#{1,6}\s/.test(text)) return out.push({ text, color: t.ansi4, keep: true, bold: Boolean(t.md_keyword) });
   if (/^\s*```/.test(text)) return push(out, text, t.dim);
   const item = t.md_variable && /^(\s*)([-*+]|\d+[.)])(?=\s)/.exec(text); // a list marker, where the theme names its colour
   if (item) { push(out, item[1], null); push(out, item[2], t.md_variable); text = text.slice(item[0].length); }
@@ -240,7 +248,7 @@ function envLine(text, t, out) {
   push(out, tail, /^\s*#/.test(tail) ? t.dim : null);
 }
 
-/** Returns [{text, color, doc?}] for one line; colors are theme-derived. `open`: nextOpen() of the line before. */
+/** Returns [{text, color, doc?, bold?, keep?}] for one line; colors are theme-derived. `open`: nextOpen() of the line before. */
 export function highlight(text, lang, t, open = null) {
   if (!lang) return [{ text, color: null }];
   const out = [];
@@ -284,7 +292,8 @@ export function editorColors(pieces, t, path) {
   const add = (text, color) => { if (text) out.push({ text, color }); };
   for (const sp of pieces) {
     const w = sp.text.trim();
-    if (sp.doc) { // a docstring (or its part on this line): quotes plain, text as a comment
+    if (sp.keep) out.push(sp); // a YAML key or a heading: as highlight() coloured it
+    else if (sp.doc) { // a docstring (or its part on this line): quotes plain, text as a comment
       const q = /^("""|''')/.exec(sp.text)?.[0] ?? "", rest = sp.text.slice(q.length), end = /("""|''')$/.exec(rest)?.[0] ?? "";
       add(q, undefined); add(rest.slice(0, rest.length - end.length), t.dim); add(end, undefined);
     }

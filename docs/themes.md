@@ -4,6 +4,7 @@
 4.5:1 contrast with the theme's backgrounds (WCAG AA), so some differ from the palette they are named after; the
 terminal colours too. `github-light` and `github-dark` use GitHub's own values (not adjusted), and add `md_*` colours
 so that rendered Markdown (`lib/markdown.js`) and code (`codePalette` in `lib/highlight.js`) match GitHub's.
+With `md_*` colours, code views also draw Markdown headings bold and YAML keys in `md_tag`.
 
 Optional `diff_*` colours set `wb-diff`'s own: `diff_add` / `diff_del` (rows; both are needed for any to apply),
 `diff_add_word` / `diff_del_word` (changed words), `diff_add_num` / `diff_del_num` (behind the line numbers) and

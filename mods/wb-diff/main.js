@@ -18,6 +18,8 @@ const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.a
 const HEAD = 32;
 // Each file is a card: PAD around the cards (PAD_TINY in a narrow split), CAP the card's rounded bottom edge.
 const PAD = 12, PAD_TINY = 6, CAP = 8;
+// Bold text is drawn twice, this many px apart: a code font may have no bold face (Monaco), and its columns stay in place.
+const BOLD = 0.6;
 let FONT = 14, ROW = 24, CHAR_W = FONT * 0.6;
 const setFont = () => { FONT = settings().font_size ?? 14; ROW = Math.round(FONT * 22 / 13); CHAR_W = FONT * 0.6; };
 // Caps: lines per file, lines in all, files per view; STEP context lines per reveal click; SMALL: a hidden run this short is shown instead of a separator.
@@ -641,7 +643,8 @@ export default class DiffView extends View {
   // One source line as colored spans, in Files' (the editor's) colours; plain when long or unknown.
   // `src`: { lang, path, open } — the file's language and path, the docstring open at the line's start.
   spans(text, src, t, marks) { return markSpans(!src.lang || text.length > 600 ? [{ text }] : editorHighlight(text, src.lang, (t.syntax[src.lang.mode] ??= codePalette(t, src.lang)), src.path, src.open), marks?.ranges, marks?.bg); }
-  span(p) { return div().when(Boolean(p.color), (e) => e.text_color(p.color)).when(Boolean(p.bg), (e) => e.bg(p.bg)).child(p.text); }
+  span(p) { return div().when(Boolean(p.color), (e) => e.text_color(p.color)).when(Boolean(p.bg), (e) => e.bg(p.bg)).child(p.text)
+    .when(Boolean(p.bold), (e) => e.relative().child(div().absolute().top(0).left(BOLD).child(p.text))); }
   // The selected [a, b) of a line of `len` chars as a box behind the text. A box, not a cut into spans: cutting
   // breaks ligatures and kerning, so the text jumped as the selection moved. b Infinity also shades the newline.
   selBox(a, b, len, t) {
