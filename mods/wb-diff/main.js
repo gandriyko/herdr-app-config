@@ -157,10 +157,11 @@ const rgb = (c) => {
 const hex = (v) => "#" + v.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
 const lum = (v) => { const [r, g, b] = v.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const mix = (a, b, w) => a.map((x, i) => x * w + b[i] * (1 - w)); // w of a, the rest b// `c` moved toward `fg` just enough to reach `min` contrast on `bg`.
+const mix = (a, b, w) => a.map((x, i) => x * w + b[i] * (1 - w)); // w of a, the rest b
+// `c` moved toward `fg` just enough to reach `min` contrast on `bg`.
 const lift = (c, fg, bg, min) => { for (let w = 0; w <= 1.0001; w += 0.05) { const v = mix(fg, c, w); if (contrast(v, bg) >= min) return v; } return fg; };
 // The theme with code colors fixed up: dim (comments) ≥ 4.5:1, syntax ansi ≥ 4.5:1 (the normal or bright
-// variant, whichever contrasts more), plus `lineNo` ≥ 3:1 for gutters and separator text. `prev`: the last result, reused while the colors match.
+// variant, whichever contrasts more), plus `lineNo` ≥ 3:1 for gutters and `hunkText` ≥ 4.5:1 on the separators' own background. `prev`: the last result, reused while the colors match.
 // A theme may name its own diff colours (DIFF_KEYS, themes/github-*.json); they are taken as they are, not mixed or lifted.
 const DIFF_KEYS = ["diff_add", "diff_del", "diff_add_word", "diff_del_word", "diff_add_num", "diff_del_num", "diff_hunk"];
 const MD_KEYS = ["md_comment", "md_keyword", "md_string", "md_constant", "md_function", "md_tag", "md_variable", "md_tip", "md_caution", "md_warning"];
@@ -189,6 +190,8 @@ function palette(t, prev) {
   if (t.diff_add && t.diff_del) Object.assign(p, { addBg: t.diff_add, delBg: t.diff_del, addWord: t.diff_add_word ?? t.diff_add, delWord: t.diff_del_word ?? t.diff_del,
     addNum: t.diff_add_num, delNum: t.diff_del_num, hunkBg: t.diff_hunk ?? p.hunkBg, dim: t.dim, lineNo: t.dim,
     ansi1: t.md_caution ?? p.ansi1, ansi2: t.md_tip ?? p.ansi2, ansi3: t.md_warning ?? p.ansi3 });
+  const hunk = rgb(p.hunkBg), dim = rgb(p.dim);
+  if (fg && hunk && dim) p.hunkText = hex(lift(dim, fg, hunk, 4.5));
   // Behind the file cards: the side panels' colour, always opaque (it masks the code under the rounded corners).
   const chrome = rgb(t.chrome);
   p = { ...p, page: chrome ? hex(chrome) : t.background };
@@ -216,7 +219,7 @@ export default class DiffView extends View {
     // Remembered: hunks or whole files, wrap long lines (rows get as tall as they need, `cols` characters a line) and the layout.
     this.wrap = false; this.layout = "unified"; this.menu = false;
     try {
-      // The layout option `wrap_lines` is where a tab starts, and the toolbar button then changes this tab only.
+      // The layout option `wrap_lines` is where a tab starts, and the gear menu then changes this tab only.
       this.wrapOption = layoutOptions()?.wrap_lines;
       this.wrap = this.wrapOption ?? (localStorage.getItem("wb-diff.wrap") ?? localStorage.getItem("wrap")) === "1";
       if (localStorage.getItem("wb-diff.layout") === "split") this.layout = "split";
@@ -831,7 +834,7 @@ export default class DiffView extends View {
         !tail && btn("up", "expand-up", `Show ${STEP} more lines above the change below`),
         tail && btn("all", "expand-all", "Show the rest of the file")].filter(Boolean);
     const label = r.hidden === null ? "more lines below" : `${r.hidden} hidden ${r.hidden === 1 ? "line" : "lines"}`;
-    return h_flex().size_full().px(8).gap(4).items_center().bg(t.hunkBg ?? t.raised).text_color(t.dim).text_size(FONT).overflow_hidden().whitespace_nowrap()
+    return h_flex().size_full().px(8).gap(4).items_center().bg(t.hunkBg ?? t.raised).text_color(t.hunkText ?? t.dim).text_size(FONT).overflow_hidden().whitespace_nowrap()
       .children(btns).child(div().flex_none().pl(4).child(label))
       .when(Boolean(r.head), (e) => e.child(div().flex_1().min_w(0).pl(8).truncate().child(r.head)));
   }
@@ -918,7 +921,7 @@ export default class DiffView extends View {
     // The view's settings, in a menu under the gear as on GitHub: layout, what is shown, line wrap.
     // A Radio reports nothing when it is already checked, so a press on the current choice leaves the menu open.
     const item = (Kind, id, label, on, act) => Kind.new(id).checked(on).flex().h(28).mx(4).px(8).gap(8).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stop).on_change((_v, cx) => { this.menu = false; act(cx); cx.notify(); })
+      .on_mouse_down("left", stop).on_change((_v, cx) => { this.menu = false; this.handle.focus(); act(cx); cx.notify(); }) // the view's keys work right after a pick
       .child(div().w(14).flex_none().when(on, (e) => e.child(svg("mods/wb-diff/icons/check.svg").size(14).text_color(t.muted))))
       .child(div().flex_1().truncate().child(label));
     const title = (text) => div().h(24).px(12).flex().items_center().text_size(11).font_semibold().text_color(t.dim).child(text);
@@ -1000,6 +1003,8 @@ export default class DiffView extends View {
         else if ((down || up) && e.modifiers.alt) { this.jump(down ? 1 : -1, cx); cx.stop_propagation(); }
         else if (e.key === "c" && e.modifiers.platform) { const s = this.selectedText(); if (s) { cx.write_to_clipboard(s); cx.stop_propagation(); } }
         else if (e.key === "f" && (e.modifiers.platform || e.modifiers.control)) { this.openFind(cx); cx.stop_propagation(); }
+        // The gear menu closes itself on Esc while it has the keyboard; here when the view kept it.
+        else if (e.key === "escape" && this.menu) { this.menu = false; cx.stop_propagation(); cx.notify(); }
         else if (e.key === "escape" && this.find.open) { this.closeFind(cx); cx.stop_propagation(); }
         // Esc closes the diff tab on screen, and only a diff tab: anywhere else the key is left alone.
         else if (e.key === "escape") { const tab = this.shownTab(); if (tab) { run("tab.close", { id: tab, confirmed: true }); cx.stop_propagation(); } }
