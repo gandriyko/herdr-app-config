@@ -524,7 +524,7 @@ export default class Agents extends View {
       pic: icon(k.program, 14, t.foreground),
       glyph: glyph(t, st, "mods/agents-copy/"),
       title: [div().min_w(0).truncate().text_color(t.foreground).font_semibold().child(k.name || k.template || prog || k.address)],
-      right: [when && st !== "idle" && st !== "done" && (st === "working" ? workingTime(t, duration(now - when)) : div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : t.dim).child(duration(now - when)))],
+      right: [when && (st === "working" ? workingTime(t, duration(now - when)) : div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : t.dim).child(duration(now - when)))],
       report: report || prog || k.address,
       reportOn: Boolean(report),
       eye: !k.address.includes("/") && this.eyeBtn(t, k.address),
@@ -879,8 +879,8 @@ export default class Agents extends View {
       // headline's width.
       const timeOrPin = h_flex().flex_none().w(40).h(18).gap(1).items_center().justify_end().whitespace_nowrap().overflow_hidden()
         .text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim)
-        // Done or idle (nothing running): no time; the slot stays for the menu button.
-        .children(this.hovered === a.address ? [menuBtn] : [!when || a.status === "idle" || a.status === "done" ? "" : a.status === "working" ? workingTime(t, duration(now - when)) : duration(now - when)]);
+        // Done or idle: the time since the agent finished, dim.
+        .children(this.hovered === a.address ? [menuBtn] : [!when ? "" : a.status === "working" ? workingTime(t, duration(now - when)) : duration(now - when)]);
       const picFold = (p) => div().id(`agent-fold-${a.address}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => {
           cx.stop_propagation();

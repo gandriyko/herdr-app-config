@@ -809,7 +809,7 @@ export default class Board extends View {
     };
 
     const timeText = (r) => {
-      if (r.at == null || r.a.status === "idle" || r.a.status === "done") return ""; // nothing running: no time
+      if (r.at == null) return "";
       return duration(now - r.at);
     };
 
