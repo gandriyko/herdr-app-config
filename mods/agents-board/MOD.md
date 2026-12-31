@@ -34,7 +34,7 @@ A frameless full-window overlay: a dim backdrop (a click on it closes the board)
 - headline.js: the rule for a card's headline and report and the report's plain text (`reportText`), shared with agents-copy. Copy of `lib/headline.js`; edit it there and run `scripts/sync-lib`.
 - card.js: card pieces shared with agents-copy (time in state, program icon, status glyph, PR colours, PR filter choices, a paneless sub-agent's status, `keepAndFocus` for opening one). Copy of `lib/card.js`; edit it there and run `scripts/sync-lib`.
 - asking.js: the asking detector and its read queue. Copy of `lib/asking.js`; edit it there and run `scripts/sync-lib`.
-- screen.js: Claude Code screen pieces (a tool call, also in focus view; the spinner line), shared with agents-copy. Copy of `lib/screen.js`; edit it there and run `scripts/sync-lib`.
+- screen.js: Claude Code screen pieces (a tool call, also in focus view; the spinner line). Copy of `lib/screen.js`; edit it there and run `scripts/sync-lib`.
 - reply.js: pure parsers for the reply area (menu options, input-line suggestion, the agent's question or last reply).
 - waiting.js: the waiting marks (on a person or QA) (`agents.waiting`), shared with agents-copy. Copy of `lib/waiting.js`; edit it there and run `scripts/sync-lib`.
 - hourglass.svg, flask.svg: the waiting icons, on a person and on QA (copies of `lib/`).

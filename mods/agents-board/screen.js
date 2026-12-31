@@ -1,4 +1,4 @@
-// Copy of lib/screen.js (agents-copy, agents-board): edit lib/screen.js, then run scripts/sync-lib.
+// Copy of lib/screen.js (agents-board): edit lib/screen.js, then run scripts/sync-lib.
 // Pieces of a Claude Code screen, read from the plain text of `hc read`. Pure.
 
 const MARK = /^\s*[⏺●]/;

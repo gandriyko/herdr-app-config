@@ -7,7 +7,6 @@ import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui
 import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
 import { gh } from "./pr-badges.js";
-import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, workingTime } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
@@ -135,12 +134,6 @@ export default class Agents extends View {
     // The list's position lives in the view, not in the element's frame state, so it survives a redraw.
     this.listScroll = ScrollHandle.new();
     localStorage.removeItem("scrollDebug"); // ponytail: drops a debug key from 2026-12-15; delete this line later
-    this.expandSeq = 0;
-    this.expanded = null; // the card opened with its eye button
-    this.expandKey = null;
-    this.expandBusy = false;
-    this.expandAgain = false;
-    this.lastMsg = null; // { address, loading?, failed?, msg } for the open card; dropped on collapse
     this.search = InputState.new({ placeholder: "Search agents" });
     this.search.on("change", (_e, cx) => {
       this.q = this.search.value().trim().toLowerCase();
@@ -172,63 +165,6 @@ export default class Agents extends View {
       this.search.set_value("");
       this.q = "";
     }
-    cx.notify();
-  }
-
-  // The eye button: expands one card with the last message on its screen (one read per click), or
-  // collapses it. A press anywhere outside the open card, or going to an agent, collapses it too.
-  toggleExpand(addr, cx) {
-    const seq = ++this.expandSeq;
-    if (this.expanded === addr) {
-      this.expanded = null;
-      this.lastMsg = null;
-      return cx.notify();
-    }
-    this.expanded = addr;
-    this.lastMsg = { address: addr, loading: true, msg: null, key: null };
-    this.expandKey = null; // set by render: the agent's turn|status; a change re-reads
-    cx.notify();
-    this.readExpanded(addr, seq, cx);
-  }
-
-  // Reads the open card's screen. One read at a time; a turn/status change meanwhile reads once more.
-  // The last good message stays shown during a re-read and after a failed one.
-  readExpanded(addr, seq, cx) {
-    if (this.expandBusy) return void (this.expandAgain = true);
-    this.expandBusy = true;
-    cx.spawn(async (cx) => {
-      try {
-        do {
-          this.expandAgain = false;
-          const key = this.expandKey;
-          let msg = null;
-          let failed = false;
-          try {
-            const r = await hc(["read", addr, "--lines", "0"]);
-            if (r?.code === 0) msg = lastMessage(r.stdout);
-            else failed = true;
-          } catch {
-            failed = true;
-          }
-          if (!this.live || seq !== this.expandSeq || this.expanded !== addr) return;
-          const prev = this.lastMsg;
-          const next = failed && prev?.msg ? { ...prev, loading: false, key } : { address: addr, msg, failed, key };
-          if (JSON.stringify(next) !== JSON.stringify(prev)) {
-            this.lastMsg = next;
-            cx.notify();
-          }
-        } while (this.expandAgain && this.live && seq === this.expandSeq);
-      } finally {
-        this.expandBusy = false;
-      }
-    });
-  }
-
-  collapse(cx) {
-    if (!this.expanded) return;
-    this.expandSeq++;
-    this.expanded = null;
-    this.lastMsg = null;
     cx.notify();
   }
 
@@ -431,37 +367,8 @@ export default class Agents extends View {
     return (kidsBy.get(addr) ?? []).flatMap((k) => [{ t: k, depth }, ...this.tree(kidsBy, k.address, depth + 1)]);
   }
 
-  // The eye button of a card or a sub-agent row: shows or hides that agent's last message.
-  eyeBtn(t, addr) {
-    const open = this.expanded === addr;
-    return div()
-      .id(`ag-eye-${addr}`)
-      .flex_none()
-      .p(2)
-      .rounded(4)
-      .text_color(open ? t.accent : t.dim)
-      .hover((s) => s.bg(t.hover).text_color(open ? t.accent : t.foreground))
-      .tooltip(open ? "Hide last message" : "Show last message")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.toggleExpand(addr, cx);
-      })
-      .child(svg("mods/agents-copy/eye.svg").size(13));
-  }
-
-  // The open last message (this.lastMsg) in a box, or null when `addr` isn't the open one.
-  msgBox(t, addr) {
-    const open = this.expanded === addr ? this.lastMsg : null;
-    if (!open) return null;
-    return v_flex().mt(2).p(6).gap(2).rounded(5).bg(t.background).border_1().border_color(t.border).max_h(240).overflow_hidden()
-      .when(Boolean(open.msg), (el) => el
-        .child(div().text_size(10).font_semibold().text_color(open.msg.who === "you" ? t.accent : t.dim).child(open.msg.who === "you" ? "YOU" : "AGENT"))
-        .children(open.msg.text.split("\n").map((l) => div().text_size(11).line_height("15px").text_color(t.muted).child(l || " "))))
-      .when(!open.msg, (el) => el.child(div().text_size(11).text_color(t.dim).child(open.loading ? "Loading…" : open.failed ? "Could not read the screen" : "No message on screen")));
-  }
-
   // An agent card from its parts; `small` is the sub-agent size. Both cards share this layout:
-  // icon with the status glyph under it, line 1 (title … right), line 2 (report, eye), message box, bottom row.
+  // icon with the status glyph under it, line 1 (title … right), line 2 (report), bottom row.
   card(t, o) {
     // row: line 1's height; the icon sits centred in a slot of the same height, level with the text.
     const sz = o.small ? { pad: [5, 7], gap: 3, col: 14, colGap: 4, title: 12, report: 11.5, lh: 15, row: 16 } : { pad: [8, 9], gap: 4, col: 16, colGap: 6, report: 12, lh: 17, row: 18 };
@@ -493,17 +400,13 @@ export default class Agents extends View {
           .child(h_flex()
             .gap(7)
             .line_height(`${sz.row}px`)
-            // Time, pin and eye stay at the top when the headline wraps to two lines.
+            // Time and pin stay at the top when the headline wraps to two lines.
             .items_start()
             .when(Boolean(o.small), (el) => el.text_size(sz.title))
             .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(5).items_center().children(o.title.filter(Boolean)))
-            .children(o.right.filter(Boolean))
-            // No line 2: the eye sits at the end of line 1 instead of on an empty row.
-            .when(!o.report && Boolean(o.eye), (el) => el.child(o.eye)))
-          .when(Boolean(o.report), (el) => el.child(h_flex().gap(4).items_start()
-            .child(div().flex_1().min_w(0).max_h(sz.lh * 2).overflow_hidden().text_size(sz.report).line_height(`${sz.lh}px`).text_color(o.reportOn ? (blocked ? t.blocked : t.muted) : t.dim).child(o.report))
-            .when(Boolean(o.eye), (el) => el.child(o.eye))))
-          .when(Boolean(o.box), (el) => el.child(o.box))
+            .children(o.right.filter(Boolean)))
+          .when(Boolean(o.report), (el) => el.child(h_flex().items_start()
+            .child(div().flex_1().min_w(0).max_h(sz.lh * 2).overflow_hidden().text_size(sz.report).line_height(`${sz.lh}px`).text_color(o.reportOn ? (blocked ? t.blocked : t.muted) : t.dim).child(o.report))))
           .when(Boolean(o.bottom), (el) => el.child(o.bottom))));
   }
 
@@ -527,15 +430,11 @@ export default class Agents extends View {
       right: [when && (st === "working" ? workingTime(t, duration(now - when)) : div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : t.dim).child(duration(now - when)))],
       report: report || prog || k.address,
       reportOn: Boolean(report),
-      eye: !k.address.includes("/") && this.eyeBtn(t, k.address),
-      box: this.msgBox(t, k.address),
       bottom: chips,
     })
       .ml(s.depth * 12)
-      .when(this.expanded === k.address, (el) => el.on_mouse_down_out((_e, cx) => this.collapse(cx)))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        this.collapse(cx);
         this.endSearch(cx);
         this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.openSub(k.address, cx);
       });
@@ -566,17 +465,6 @@ export default class Agents extends View {
     const spaceList = spaces();
     this.trackBlocked(list, Date.now());
     this.listed = new Map(list.map((a) => [a.address, a.status]));
-    // The open card follows its agent: a new turn or status re-reads its screen (render reruns on those).
-    if (this.expanded) {
-      const term = all.find((k) => k.address === this.expanded);
-      // A sub-agent without a pane isn't in agents(): its terminal's status instead.
-      const key = `${term?.turn}|${this.listed.get(this.expanded) ?? term?.status}`;
-      if (this.expandKey === null) this.expandKey = key; // the first read is already running
-      else if (key !== this.expandKey) {
-        this.expandKey = key;
-        this.readExpanded(this.expanded, this.expandSeq, cx);
-      }
-    }
     this.migratePins(all);
     const termBy = new Map(all.map((k) => [k.address, k]));
     const shown = focused()?.agent;
@@ -869,9 +757,7 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           if (this.hovered !== was) cx.notify();
         })
-        .when(this.expanded === a.address, (el) => el.on_mouse_down_out((_e, cx) => this.collapse(cx)))
         .on_click((_e, cx) => {
-          this.collapse(cx);
           this.endSearch(cx);
           run("pane.focus", { pane: a.pane });
         });
@@ -910,9 +796,6 @@ export default class Agents extends View {
       // Waiting on another person or QA: only the texts go grey, so it doesn't draw the eye; icons, chips and
       // buttons keep their colours to stay readable.
       const waiting = a.status === "waiting";
-      const canPeek = !a.address.includes("/"); // the screen of another machine's agent isn't read
-      const eye = this.eyeBtn(t, a.address);
-      const msgBox = this.msgBox(t, a.address);
       return hover(this.card(t, {
         id: `ag-${a.address}`,
         blocked,
@@ -935,9 +818,7 @@ export default class Agents extends View {
         right: [
           subs.length > 0 && fold(a, subs),
           timeOrPin,
-          canPeek && eye,
         ],
-        box: msgBox,
         // PR and Jira chips on their own row at the bottom, so the name and the report keep the width.
         // The chip row is always there (empty too), so every card is two lines high and the
         // status glyph under the icon has its row.
