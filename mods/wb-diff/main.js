@@ -5,7 +5,7 @@
 // only scrolls to it. Side-by-side or unified rows; hunk separators reveal more context lines.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Popover, RadioGroup, Radio, Checkbox } from "gpui-base";
 import { languageFor, nextOpen, editorHighlight, codePalette } from "./highlight.js";
 import { FIND_CAP, findAll, findRegex } from "./find.js";
 import { scrollbar, follow } from "./scrollbar.js";
@@ -20,8 +20,9 @@ const HEAD = 32;
 const PAD = 12, PAD_TINY = 6, CAP = 8;
 // Bold text is drawn twice, this many px apart: a code font may have no bold face (Monaco), and its columns stay in place.
 const BOLD = 0.6;
-let FONT = 14, ROW = 24, CHAR_W = FONT * 0.6;
-const setFont = () => { FONT = settings().font_size ?? 14; ROW = Math.round(FONT * 22 / 13); CHAR_W = FONT * 0.6; };
+// NUM_W is a line-number column's width: 4.5 characters, so four digits fit.
+let FONT = 14, ROW = 24, CHAR_W = FONT * 0.6, NUM_W = 38;
+const setFont = () => { FONT = settings().font_size ?? 14; ROW = Math.round(FONT * 22 / 13); CHAR_W = FONT * 0.6; NUM_W = Math.round(CHAR_W * 4.5); };
 // Caps: lines per file, lines in all, files per view; STEP context lines per reveal click; SMALL: a hidden run this short is shown instead of a separator.
 const MAX_LINES = 20000, MAX_TOTAL = 100000, MAX_FILES = 300, STEP = 20, SMALL = 5;
 
@@ -156,8 +157,7 @@ const rgb = (c) => {
 const hex = (v) => "#" + v.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
 const lum = (v) => { const [r, g, b] = v.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const mix = (a, b, w) => a.map((x, i) => x * w + b[i] * (1 - w)); // w of a, the rest b
-// `c` moved toward `fg` just enough to reach `min` contrast on `bg`.
+const mix = (a, b, w) => a.map((x, i) => x * w + b[i] * (1 - w)); // w of a, the rest b// `c` moved toward `fg` just enough to reach `min` contrast on `bg`.
 const lift = (c, fg, bg, min) => { for (let w = 0; w <= 1.0001; w += 0.05) { const v = mix(fg, c, w); if (contrast(v, bg) >= min) return v; } return fg; };
 // The theme with code colors fixed up: dim (comments) ≥ 4.5:1, syntax ansi ≥ 4.5:1 (the normal or bright
 // variant, whichever contrasts more), plus `lineNo` ≥ 3:1 for gutters and separator text. `prev`: the last result, reused while the colors match.
@@ -165,7 +165,7 @@ const lift = (c, fg, bg, min) => { for (let w = 0; w <= 1.0001; w += 0.05) { con
 const DIFF_KEYS = ["diff_add", "diff_del", "diff_add_word", "diff_del_word", "diff_add_num", "diff_del_num", "diff_hunk"];
 const MD_KEYS = ["md_comment", "md_keyword", "md_string", "md_constant", "md_function", "md_tag", "md_variable", "md_tip", "md_caution", "md_warning"];
 function palette(t, prev) {
-  const key = [t.background, t.foreground, t.dim, t.chrome, ...DIFF_KEYS.map((k) => t[k]), ...MD_KEYS.map((k) => t[k]), ...Array.from({ length: 15 }, (_, i) => t[`ansi${i}`])].join();
+  const key = [t.background, t.foreground, t.dim, t.chrome, t.accent, ...DIFF_KEYS.map((k) => t[k]), ...MD_KEYS.map((k) => t[k]), ...Array.from({ length: 15 }, (_, i) => t[`ansi${i}`])].join();
   if (prev?.key === key) return prev;
   const bg = rgb(t.background), fg = rgb(t.foreground);
   let p = t;
@@ -181,10 +181,13 @@ function palette(t, prev) {
     const del = rgb(p.ansi1), add = rgb(p.ansi2);
     const [row, word] = dark ? [0.34, 0.62] : [0.24, 0.46];
     Object.assign(p, { delBg: hex(mix(del, bg, row)), addBg: hex(mix(add, bg, row)), delWord: hex(mix(del, bg, word)), addWord: hex(mix(add, bg, word)) });
+    // Separators: a light wash of the theme's accent, as GitHub's hunk headers.
+    const tint = rgb(t.accent);
+    if (tint) p.hunkBg = hex(mix(tint, bg, dark ? 0.2 : 0.14));
   } else p = { ...t, lineNo: t.dim, delBg: t.ansi1 + "30", addBg: t.ansi2 + "30", delWord: t.ansi1 + "70", addWord: t.ansi2 + "70" };
   // The theme's own diff colours: rows, changed words, the line numbers' strip, separators, and +/- counts and status letters.
   if (t.diff_add && t.diff_del) Object.assign(p, { addBg: t.diff_add, delBg: t.diff_del, addWord: t.diff_add_word ?? t.diff_add, delWord: t.diff_del_word ?? t.diff_del,
-    addNum: t.diff_add_num, delNum: t.diff_del_num, hunkBg: t.diff_hunk, dim: t.dim, lineNo: t.dim,
+    addNum: t.diff_add_num, delNum: t.diff_del_num, hunkBg: t.diff_hunk ?? p.hunkBg, dim: t.dim, lineNo: t.dim,
     ansi1: t.md_caution ?? p.ansi1, ansi2: t.md_tip ?? p.ansi2, ansi3: t.md_warning ?? p.ansi3 });
   // Behind the file cards: the side panels' colour, always opaque (it masks the code under the rounded corners).
   const chrome = rgb(t.chrome);
@@ -211,7 +214,7 @@ export default class DiffView extends View {
     // Paths of files folded to their header (not remembered across tabs; pruned to the shown files on load).
     this.collapsed = new Set();
     // Remembered: hunks or whole files, wrap long lines (rows get as tall as they need, `cols` characters a line) and the layout.
-    this.wrap = false; this.layout = "unified";
+    this.wrap = false; this.layout = "unified"; this.menu = false;
     try {
       // The layout option `wrap_lines` is where a tab starts, and the toolbar button then changes this tab only.
       this.wrapOption = layoutOptions()?.wrap_lines;
@@ -458,8 +461,8 @@ export default class DiffView extends View {
     });
     if (this.files.length) gap(this.files.length - 1);
     this.rows = rows; this.heads = heads; this.targets = targets; this.geoCache = null;
-    this.leftW = Math.min(2400, lw * CHAR_W + 60); this.rightW = Math.min(2400, rw * CHAR_W + 60);
-    this.uniW = Math.min(2400, uw * CHAR_W + 110);
+    this.leftW = Math.min(2400, lw * CHAR_W + NUM_W + 30); this.rightW = Math.min(2400, rw * CHAR_W + NUM_W + 30);
+    this.uniW = Math.min(2400, uw * CHAR_W + 2 * NUM_W + 50);
   }
 
   scrollToFile(path) {
@@ -707,7 +710,7 @@ export default class DiffView extends View {
   // `floor`: the char the pointer is on (for a word), not the nearest gap between chars.
   posAt(x, y, side, floor = false) {
     const n = this.rows.length, i = Math.min(n - 1, this.indexAt(y)), text = this.textOf(i, side) ?? "";
-    const col = Math.max(0, Math[floor ? "floor" : "round"]((x - (side === "unified" ? 80 : 40)) / CHAR_W)); // past the line numbers and gaps
+    const col = Math.max(0, Math[floor ? "floor" : "round"]((x - (side === "unified" ? 2 * NUM_W + 20 : NUM_W + 10)) / CHAR_W)); // past the line numbers and gaps
     const sub = this.wrap ? Math.floor((y - this.geo().ys[i]) / ROW) : 0;
     return { i, c: Math.min(text.length, this.wrap ? sub * this.cols + Math.min(col, this.cols) : col) };
   }
@@ -735,7 +738,7 @@ export default class DiffView extends View {
     return out.join("\n");
   }
   // `on`: a changed row whose numbers stand on the theme's own strip (numStrip), in the text colour as on GitHub.
-  num(n, t, on) { return div().w(30).flex_none().text_right().text_size(11).text_color(on ? t.foreground : t.lineNo).child(n === null || n === undefined ? "" : String(n)); }
+  num(n, t, on) { return div().w(NUM_W).flex_none().text_right().text_size(FONT).text_color(on ? t.foreground : t.lineNo).child(n === null || n === undefined ? "" : String(n)); }
 
   // The darker strip behind a changed row's line numbers, `w` wide, up to the middle of the gap before the code.
   numStrip(color, w) { return div().absolute().top(0).bottom(0).left(0).w(w).bg(color); }
@@ -754,7 +757,7 @@ export default class DiffView extends View {
       if ((del || add) && r.pair && r.words === undefined) { const w = wordDiff(del ? r.text : r.pair.text, del ? r.pair.text : r.text); r.words = w ? w[del ? 0 : 1] : null; r.pair.words = w ? w[del ? 1 : 0] : null; }
       const strip = del ? t.delNum : add ? t.addNum : null;
       return h_flex().relative().w(width).h(h).flex_none().gap(10).when(del || add, (e) => e.bg(del ? t.delBg : t.addBg))
-        .when(Boolean(strip), (e) => e.child(this.numStrip(strip, 75)))
+        .when(Boolean(strip), (e) => e.child(this.numStrip(strip, 2 * NUM_W + 15)))
         .child(this.num(r.o, t, strip)).child(this.num(r.n, t, strip))
         .child(this.code(r.text, src(r.open), t, r.words ? { ranges: r.words, bg: del ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:unified`)));
     }
@@ -763,7 +766,7 @@ export default class DiffView extends View {
     const on = r.kind === "x" && c;
     const strip = on ? (left ? t.delNum : t.addNum) : null;
     return h_flex().relative().w(width).h(h).flex_none().gap(10).when(Boolean(on), (e) => e.bg(left ? t.delBg : t.addBg))
-      .when(Boolean(strip), (e) => e.child(this.numStrip(strip, 35)))
+      .when(Boolean(strip), (e) => e.child(this.numStrip(strip, NUM_W + 5)))
       .child(this.num(c?.num, t, strip))
       .child(this.code(c ? c.text : "", src(c?.open), t, on && r.words ? { ranges: r.words[left ? 0 : 1], bg: left ? t.delWord : t.addWord } : null, sr, this.fmap?.get(`${i}:${name}`)));
   }
@@ -828,7 +831,7 @@ export default class DiffView extends View {
         !tail && btn("up", "expand-up", `Show ${STEP} more lines above the change below`),
         tail && btn("all", "expand-all", "Show the rest of the file")].filter(Boolean);
     const label = r.hidden === null ? "more lines below" : `${r.hidden} hidden ${r.hidden === 1 ? "line" : "lines"}`;
-    return h_flex().size_full().px(8).gap(4).items_center().bg(t.hunkBg ?? t.raised).text_color(t.dim).text_size(11).overflow_hidden().whitespace_nowrap()
+    return h_flex().size_full().px(8).gap(4).items_center().bg(t.hunkBg ?? t.raised).text_color(t.dim).text_size(FONT).overflow_hidden().whitespace_nowrap()
       .children(btns).child(div().flex_none().pl(4).child(label))
       .when(Boolean(r.head), (e) => e.child(div().flex_1().min_w(0).pl(8).truncate().child(r.head)));
   }
@@ -859,7 +862,7 @@ export default class DiffView extends View {
     // Wrapped, a side is as wide as its half of the card (unified: the whole card), in characters.
     const pad = this.viewW < 560 ? PAD_TINY : PAD, cardW = this.viewW - 2 * pad;
     const colW = split ? Math.max(200, (cardW - 1) / 2) : Math.max(300, cardW);
-    this.cols = Math.max(10, Math.floor((colW - (split ? 56 : 96)) / CHAR_W));
+    this.cols = Math.max(10, Math.floor((colW - (split ? NUM_W + 26 : 2 * NUM_W + 36)) / CHAR_W));
     const wrapOption = layoutOptions()?.wrap_lines;
     if (wrapOption !== this.wrapOption) { this.wrapOption = wrapOption; if (wrapOption !== undefined && wrapOption !== this.wrap) this.toggleWrap(); }
     const g = this.geo(), total = this.totalH(), max = Math.max(0, total - H);
@@ -912,6 +915,32 @@ export default class DiffView extends View {
     };
     // A single new, untracked file is one block of added lines: nothing to switch or jump between.
     const whole = this.files.length === 1 && this.files[0].fresh;
+    // The view's settings, in a menu under the gear as on GitHub: layout, what is shown, line wrap.
+    // A Radio reports nothing when it is already checked, so a press on the current choice leaves the menu open.
+    const item = (Kind, id, label, on, act) => Kind.new(id).checked(on).flex().h(28).mx(4).px(8).gap(8).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", stop).on_change((_v, cx) => { this.menu = false; act(cx); cx.notify(); })
+      .child(div().w(14).flex_none().when(on, (e) => e.child(svg("mods/wb-diff/icons/check.svg").size(14).text_color(t.muted))))
+      .child(div().flex_1().truncate().child(label));
+    const title = (text) => div().h(24).px(12).flex().items_center().text_size(11).font_semibold().text_color(t.dim).child(text);
+    const rule = () => div().h(1).my(4).bg(t.border);
+    const menu = v_flex().w(220).py(4).rounded(8).border_1().border_color(t.border).bg(t.popover ?? t.background).shadow_lg().text_size(13).text_color(t.foreground)
+      .child(title("Layout"))
+      .child(RadioGroup.new("layout-group").accessibility_label("Layout").flex().flex_col()
+        .child(item(Radio, "layout-unified", "Unified", !split, setLayout("unified")))
+        .child(item(Radio, "layout-split", "Split", split, setLayout("split"))))
+      .when(!whole, (e) => e.child(rule()).child(title("Show"))
+        .child(RadioGroup.new("mode-group").accessibility_label("Show").flex().flex_col()
+          .child(item(Radio, "mode-diff", "Changed hunks", this.mode === "diff", setMode("diff")))
+          .child(item(Radio, "mode-file", "Whole files", this.mode === "file", setMode("file")))))
+      .child(rule())
+      .child(item(Checkbox, "wrap", "Wrap long lines", this.wrap, toggleWrap));
+    const settingsMenu = Popover.new("diff-settings").anchor("top_right").open(this.menu)
+      .on_open_change((open, cx) => { this.menu = open; cx.notify(); })
+      .trigger(h_flex().flex_none().rounded(6).border_1().border_color(t.border).overflow_hidden()
+        .child(div().id("diff-settings-btn").w(26).h(20).flex().items_center().justify_center().cursor_pointer().tooltip("View settings")
+          .text_color(this.menu ? t.foreground : t.muted).when(this.menu, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
+          .child(svg("mods/wb-diff/icons/settings.svg").size(13))))
+      .content(menu);
     // Rows span at least the whole column, so tints don't stop where the longest line ends.
     // A drag over a column selects its text; local positions are inside the horizontally scrolled content.
     const sel = this.selection();
@@ -985,15 +1014,11 @@ export default class DiffView extends View {
         .when(n > 0, (e) => e.child(group([cell("diff-find-toggle", "search", "Find in diff (⌘F)", this.find.open, true, (cx) => this.find.open ? this.closeFind(cx) : this.openFind(cx))])))
         .when(whole, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child("new file")))
         .when(Boolean(r), (e) => e.child(group([cell("refresh", "refresh", r.commit ? "Reload the diff" : "Refresh: reload the diff and pick up new or reverted files", false, !this.loading, refresh)])))
-        .child(group([cell("wrap", "wrap", "Wrap long lines", this.wrap, true, toggleWrap)]))
-        .child(group([cell("layout-split", "split", "Side by side", split, true, setLayout("split")),
-          cell("layout-unified", "unified", "Unified", !split, true, setLayout("unified"))]))
         .when(!whole, (e) => e
           .when(!tiny, (e) => e.child(div().id("diff-count").flex_none().text_size(11).text_color(t.dim).tooltip("Change at the top of the view, of all changes").child(count)))
-          .child(group([cell("mode-diff", "diff", "Changed hunks only", this.mode === "diff", true, setMode("diff")),
-            cell("mode-file", "file", "Whole files, changes highlighted", this.mode === "file", true, setMode("file"))]))
           .child(group([cell("diff-prev", "chevron-left", "Previous change (Alt+↑; previous file: Alt+Shift+↑)", false, this.targets.length > 0, (cx) => this.jump(-1, cx)),
             cell("diff-next", "chevron-right", "Next change (Alt+↓; next file: Alt+Shift+↓)", false, this.targets.length > 0, (cx) => this.jump(1, cx))])))
+        .child(settingsMenu)
         .child(div().id("diff-close").w(26).h(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Close").on_mouse_down("left", stop).on_click(() => { const tab = this.shownTab(); if (tab) run("tab.close", { id: tab, confirmed: true }); }).child(svg("mods/wb-diff/icons/close.svg").size(12))))
       .when(n > 0 && this.find.open, (e) => e.child(this.findBar(t)))
       .child(div().id("diff-body").bg(t.page).flex_1().min_h(0).relative().font_family(settings().font_family ?? "JetBrains Mono").text_size(FONT)
