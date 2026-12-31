@@ -1,11 +1,8 @@
 // Agents as a kanban: Needs you, Working, Done (unseen), Waiting (on another person).
 
-import { View, div, svg, Background, PathBuilder } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { withStatus } from "./status.js";
 
-// The working card's left glow: a rect from just inside its 2 px yellow edge to 55% of the width, so the square
-// path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
-const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("55%", "0%").line_to("55%", "100%").line_to(2, "100%").close().build();
 import { v_flex, h_flex, Input, InputState, ScrollHandle, TextView } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
 import { AskingTracker } from "./asking.js";
@@ -13,7 +10,7 @@ import { pill } from "./pill.js";
 import { gh } from "./pr-badges.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, withDot, workingTime } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 
@@ -812,7 +809,7 @@ export default class Board extends View {
     };
 
     const timeText = (r) => {
-      if (r.at == null) return "";
+      if (r.at == null || r.a.status === "idle" || r.a.status === "done") return ""; // nothing running: no time
       return duration(now - r.at);
     };
 
@@ -1032,11 +1029,9 @@ export default class Board extends View {
         // solid accent border.
         .bg(blocked ? t.blocked + "14" : current ? t.accent + "38" : t.raised)
         .border_1()
-        .border_color(on ? t.accent : blocked ? t.blocked + "66" : current ? t.accent + "99" : t.border)
-        // Working: a yellow left edge that follows the card's rounded corners (a left-only border on an overlay the
-        // card's size; gpui has one border colour per element), with the yellow time, marks it without animation.
-        .when(working, (el) => el.child(div().absolute().top(-1).bottom(-1).left(-1).right(-1).rounded(7).border_l(2).border_color(`${t.working}d9`)
-          .child(globalThis.window.paint_path(GLOW, Background.linear_gradient(90, `${t.working}14`, `${t.working}00`)).absolute().top(0).left(0).size_full())))
+        .border_color(on ? t.accent : blocked ? t.blocked + "66" : working ? t.working : current ? t.accent + "99" : t.border)
+        // Working: a dashed yellow outline, a dot on the icon and the time in a yellow pill, without animation.
+        .when(working, (el) => el.border_dashed())
         // Waiting on another person or QA: only the texts go grey (`waiting` below), so it doesn't draw the eye;
         // icons, pills and buttons keep their colours to stay readable.
         .cursor_pointer()
@@ -1048,7 +1043,7 @@ export default class Board extends View {
             .items_start()
             .child(
               v_flex().flex_none().w(16).gap(6).items_center()
-                .when(Boolean(pic), (el) => el.child(pic))
+                .when(Boolean(pic), (el) => el.child(working ? withDot(t, pic, t.raised) : pic))
                 // The glyph slot only with a glyph, so a card with nothing more to show stays low.
                 .when(Boolean(g), (el) => el.child(div().flex_none().w(16).h(16).flex().items_center().justify_center().child(g))),
             )
@@ -1063,7 +1058,7 @@ export default class Board extends View {
                     .when(Boolean(r.jira), (el) => el.child(jiraPill(r)))
                     .when(Boolean(r.pr), (el) => el.child(prPill(r)))
                     .child(div().flex_1())
-                    .child(div().flex_none().flex().justify_end().whitespace_nowrap().overflow_hidden().text_size(11).text_color(blocked ? t.blocked : working ? t.working : t.dim).when(working, (el) => el.font_semibold()).child(timeText(r))),
+                    .child(div().flex_none().flex().justify_end().whitespace_nowrap().overflow_hidden().text_size(11).text_color(blocked ? t.blocked : t.dim).child(working && timeText(r) ? workingTime(t, timeText(r)) : timeText(r))),
                 )
                 .when(Boolean(sub), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(`↳ sub-agent of ${sub}`)))
                 .child(

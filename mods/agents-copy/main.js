@@ -1,18 +1,15 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
-import { View, div, svg, Background, PathBuilder } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { withStatus } from "./status.js";
 
-// The working card's left glow: a rect from just inside its 2 px yellow edge to 55% of the width, so the square
-// path stays clear of the card's rounded corners (gpui paints gradients only through paths, not `.bg()`).
-const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("55%", "0%").line_to("55%", "100%").line_to(2, "100%").close().build();
 import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
 import { gh } from "./pr-badges.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, withDot, workingTime } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
@@ -478,20 +475,18 @@ export default class Agents extends View {
       .rounded(o.small ? 6 : 7)
       .border(1)
       // The agent being worked with: the selected fill, border in the same colour, as the shipped agents list does
-      // (its border wins over blocked's; blocked keeps its tint). Other cards are outlined only.
-      .border_color(focused ? t.selected : blocked ? t.blocked + "66" : t.border)
+      // (its border wins over blocked's, which keeps its tint; working's outline wins over it).
+      .border_color(working ? t.working : focused ? t.selected : blocked ? t.blocked + "66" : t.border)
       .bg(blocked ? t.blocked + "14" : focused ? t.selected : t.background + "00")
       .cursor_pointer()
       .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
-      // Working: a yellow left edge that follows the card's rounded corners (a left-only border on an overlay the
-      // card's size; gpui has one border colour per element), with the yellow time, marks it without animation.
-      .when(Boolean(working), (el) => el.child(div().absolute().top(-1).bottom(-1).left(-1).right(-1).rounded(o.small ? 6 : 7).border_l(2).border_color(`${t.working}d9`)
-        .child(globalThis.window.paint_path(GLOW, Background.linear_gradient(90, `${t.working}14`, `${t.working}00`)).absolute().top(0).left(0).size_full())))
+      // Working: a dashed yellow outline, a dot on the icon and the time in a yellow pill, without animation.
+      .when(Boolean(working), (el) => el.border_dashed())
       .child(h_flex()
         .gap(o.small ? 6 : 7)
         .items_start()
         .child(v_flex().flex_none().w(sz.col).gap(sz.colGap).items_center()
-          .when(Boolean(o.pic), (el) => el.child(div().h(sz.row).flex().items_center().child(o.pic)))
+          .when(Boolean(o.pic), (el) => el.child(div().h(sz.row).flex().items_center().child(working ? withDot(t, o.pic, focused ? t.selected : t.chrome) : o.pic)))
           // The glyph slot only with a glyph: a card with nothing more to show stays one line high.
           .when(Boolean(o.glyph), (el) => el.child(div().flex_none().w(16).h(16).flex().items_center().justify_center().child(o.glyph))))
         .child(v_flex().flex_1().min_w(0).gap(sz.gap)
@@ -529,7 +524,7 @@ export default class Agents extends View {
       pic: icon(k.program, 14, t.foreground),
       glyph: glyph(t, st, "mods/agents-copy/"),
       title: [div().min_w(0).truncate().text_color(t.foreground).font_semibold().child(k.name || k.template || prog || k.address)],
-      right: [when && div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : st === "working" ? t.working : t.dim).when(st === "working", (el) => el.font_semibold()).child(duration(now - when))],
+      right: [when && st !== "idle" && st !== "done" && (st === "working" ? workingTime(t, duration(now - when)) : div().flex_none().whitespace_nowrap().text_size(11).text_color(st === "blocked" ? t.blocked : t.dim).child(duration(now - when)))],
       report: report || prog || k.address,
       reportOn: Boolean(report),
       eye: !k.address.includes("/") && this.eyeBtn(t, k.address),
@@ -883,9 +878,9 @@ export default class Agents extends View {
       // Time, and on hover the waiting and pin buttons, share one fixed slot, so hovering doesn't change the
       // headline's width.
       const timeOrPin = h_flex().flex_none().w(40).h(18).gap(1).items_center().justify_end().whitespace_nowrap().overflow_hidden()
-        .text_size(11).text_color(a.status === "blocked" ? t.blocked : a.status === "working" ? t.working : t.dim)
-        .when(a.status === "working", (el) => el.font_semibold())
-        .children(this.hovered === a.address ? [menuBtn] : [when ? duration(now - when) : ""]);
+        .text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim)
+        // Done or idle (nothing running): no time; the slot stays for the menu button.
+        .children(this.hovered === a.address ? [menuBtn] : [!when || a.status === "idle" || a.status === "done" ? "" : a.status === "working" ? workingTime(t, duration(now - when)) : duration(now - when)]);
       const picFold = (p) => div().id(`agent-fold-${a.address}`)
         .when(subs.length > 0, (el) => el.on_click((_e, cx) => {
           cx.stop_propagation();
