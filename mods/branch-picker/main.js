@@ -414,13 +414,15 @@ export default class BranchPicker extends View {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => this.copy(r.b.name, cx))
           .child(svg(`mods/branch-picker/${this.copied === r.b.name ? "check" : "copy"}.svg`).size(12))))
-        .when(cur && !busy, el => el.child(div().id("br-pull").flex_none().h(22).px(8).flex().items_center().gap(4).rounded(5).border(1).text_size(11.5)
+        // On the current row `busy` means a pull is running (pick() never takes the current branch): a spinner in the button.
+        .when(cur, el => el.child(div().id("br-pull").flex_none().h(22).px(8).flex().items_center().gap(4).rounded(5).border(1).text_size(11.5)
           .border_color(this.upstream ? (this.behind ? t.accent : t.input) : t.border).text_color(this.upstream ? (this.behind ? t.accent : t.foreground) : t.dim)
-          .when(Boolean(this.upstream), s => s.cursor_pointer().hover(h => h.bg(t.hover)))
-          .tooltip(this.fetching ? "git fetch is running…" : !this.upstream ? "No upstream to pull from" : this.behind ? `git pull: ${this.behind} commit${this.behind === 1 ? "" : "s"} from ${this.upstream} (as of the last fetch)` : `git pull from ${this.upstream}`)
+          .when(Boolean(this.upstream) && !busy, s => s.cursor_pointer().hover(h => h.bg(t.hover)))
+          .tooltip(busy ? `Pulling from ${this.upstream}…` : this.fetching ? "git fetch is running…" : !this.upstream ? "No upstream to pull from" : this.behind ? `git pull: ${this.behind} commit${this.behind === 1 ? "" : "s"} from ${this.upstream} (as of the last fetch)` : `git pull from ${this.upstream}`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.pull(cx); })
-          .child(`Pull${this.behind ? ` ↓${this.behind}` : ""}`)))
+          .when(busy, s => s.child(svg("mods/branch-picker/spinner.svg").size(12).flex_none().spin(900)))
+          .child(busy ? "Pulling…" : `Pull${this.behind ? ` ↓${this.behind}` : ""}`)))
         .when(cur, el => el.child(div().flex_none().text_size(11).text_color(t.accent).child("current")))
         .when(!cur && !busy && r.b.at > 0, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(r.b.at))));
     };
