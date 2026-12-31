@@ -62,7 +62,7 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "spaces"
+                "mod": "spaces-copy"
               },
               "size": {
                 "weight": 1

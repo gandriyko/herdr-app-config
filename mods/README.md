@@ -31,6 +31,7 @@ when one of them is absent.
 | [pane-copy](pane-copy/MOD.md) | Pane header (clone of pane) with program icon, name, folder, Needs you / done marks and split, zoom, close buttons on hover. |
 | [prs](prs/MOD.md) | Panel listing my (or all) open GitHub PRs for the focused repo, with detail, approve, create-PR and AI review/description. |
 | [session-start](session-start/MOD.md) | Start session dialog (opened by jira and prs): an agent on a task in a new worktree or here, as a new session or a past one resumed. |
+| [spaces-copy](spaces-copy/MOD.md) | Sidebar list of spaces by machine (clone of spaces) with a button that disconnects another machine for a while and connects it again. |
 | [status-copy](status-copy/MOD.md) | Status bar piece showing the active space's git branch, Claude Code and Codex subscription limits, a keep-awake button and a command-palette hint. |
 | [tabs-copy](tabs-copy/MOD.md) | Top tab bar with space tabs, hidden-tab counts, side-panel toggle buttons and window controls. |
 | [toast-copy](toast-copy/MOD.md) | Notifications (clone of toast) where Herdr's "agent finished" note and its sound are switches in Settings > Look, on by default. |

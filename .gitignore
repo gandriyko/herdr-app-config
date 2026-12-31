@@ -44,6 +44,8 @@
 !mods/jira/**
 !mods/prs/
 !mods/prs/**
+!mods/spaces-copy/
+!mods/spaces-copy/**
 !mods/tabs-copy/
 !mods/tabs-copy/**
 !mods/history/
