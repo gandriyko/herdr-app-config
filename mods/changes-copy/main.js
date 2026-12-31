@@ -57,6 +57,7 @@ const tidy = (msg, compact) => {
   while (rest.length && !rest[rest.length - 1].trim()) rest = rest.slice(0, -1);
   return rest.length ? `${title}\n\n${rest.map((l) => l.trimEnd()).join("\n")}` : title;
 };
+const NOTE_ROW = 46; // height of a disabled row-menu item: its label and the reason under it
 const COMMIT_MIN = 40, COMMIT_MAX = 420; // commit message box height, px
 // Per-project generation settings (model, language, template) live in shared("wb.ai.project") (ai.js), edited in wb-ai.
 const openGenSettings = () => openOverlay({ mod: "wb-ai", kind: "window", key: "wb-ai", width: 580 });
@@ -336,7 +337,7 @@ export default class Changes extends View {
 
   // A row's right-click menu at the press (window position): Discard for a file, or a folder with everything under it.
   // Stage: files with worktree changes (untracked too); Unstage: files with staged ones (not a conflict, which
-  // staging resolves); Discard: before the first commit only untracked files.
+  // staging resolves); Discard: before the first commit only untracked files, in branch scope disabled with the reason.
   rowMenu(path, isDir, at) {
     if (!this.root || this.context !== this.key()) return;
     const files = this.files.filter((f) => isDir ? f.path.startsWith(path + "/") : f.path === path);
@@ -349,9 +350,11 @@ export default class Changes extends View {
       stage.length && { id: "stage", label: `Stage${where}`, icon: "plus", paths: stage },
       unstage.length && { id: "unstage", label: `Unstage${where}`, icon: "minus", paths: unstage },
       discard && { id: "discard", label: isDir ? "Discard Changes in Folder…" : discard.fresh.length ? "Delete Untracked File…" : "Discard Changes…", icon: "discard", danger: true, sep: Boolean(stage.length || unstage.length), discard },
+      // Branch scope: the item stays, greyed out, and says where it works.
+      this.base && files.length && { id: "discard-off", label: isDir ? "Discard Changes in Folder…" : "Discard Changes…", icon: "discard", note: "Only in Uncommitted changes" },
     ].filter(Boolean);
     if (!items.length) return;
-    const height = 12 + items.length * 30 + items.filter((i) => i.sep).length * 9;
+    const height = 12 + items.reduce((h, i) => h + (i.note ? NOTE_ROW : 30), 0) + items.filter((i) => i.sep).length * 9;
     const space = spaces().find((s) => s.active)?.id;
     openOverlay({ mod: "changes-copy", kind: "popup", width: 240, height, at, props: { rowMenu: { root: this.root, on: this.on ?? null, space, hasHead: this.hasHead, items } } });
   }
@@ -361,7 +364,12 @@ export default class Changes extends View {
     return v_flex().p(6).w_full().bg(t.raised).text_color(t.foreground)
       .children(menu.items.flatMap((i) => [
         i.sep ? div().h(1).my(4).bg(t.border) : null,
-        h_flex().id(`row-${i.id}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        // A disabled item: grey, no hover, a press does nothing; its second line is the reason.
+        i.note ? h_flex().id(`row-${i.id}`).h(NOTE_ROW).px(10).gap(8).items_center().text_size(12.5).text_color(t.dim)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(svg(`mods/changes-copy/icons/${i.icon}.svg`).size(13).flex_none().text_color(t.dim))
+          .child(v_flex().flex_1().min_w(0).child(div().truncate().child(i.label)).child(div().truncate().text_size(11).child(i.note)))
+        : h_flex().id(`row-${i.id}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
           .text_size(12.5).text_color(i.danger ? t.ansi1 : t.foreground).hover((s) => s.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => this.chooseRow(i, cx))
