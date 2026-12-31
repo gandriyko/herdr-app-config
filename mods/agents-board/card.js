@@ -80,12 +80,9 @@ export const statusColor = (t, s) => (s === "waiting" ? SAND : t[s] ?? t.dim);
 
 // A working card's time: a yellow pill.
 export const workingTime = (t, text) => div().flex_none().px(5).rounded(5).bg(t.working + "29").text_color(t.working).text_size(11).line_height("16px").font_semibold().whitespace_nowrap().child(text);
-// The agent's icon with a yellow dot on its bottom right corner. bg: the card's fill, for the ring that parts the two.
-export const withDot = (t, pic, bg) => div().relative().flex_none().child(pic)
-  .child(div().absolute().right(-4).bottom(-4).size(11).rounded(6).border(2).border_color(bg).bg(t.working));
 
 // The card's status glyph: pulsing "?" (blocked), hourglass (waiting on another person), check (unseen done),
-// nothing (working, idle). A working card is marked by a dashed yellow outline, withDot and workingTime instead, without animation.
+// nothing (working, idle). A working card is marked by a dashed yellow outline and workingTime instead, without animation.
 // dir: the mod's own folder ("mods/<name>/") holding check.svg, hourglass.svg and flask.svg.
 // wait: waiting.js's waitOf(agent), what it waits on.
 export function glyph(t, status, dir, wait = { icon: "hourglass", label: "Waiting on someone else" }) {

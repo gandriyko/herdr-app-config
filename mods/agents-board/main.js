@@ -10,7 +10,7 @@ import { pill } from "./pill.js";
 import { gh } from "./pr-badges.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, withDot, workingTime } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, workingTime } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 
@@ -1030,7 +1030,7 @@ export default class Board extends View {
         .bg(blocked ? t.blocked + "14" : current ? t.accent + "38" : t.raised)
         .border_1()
         .border_color(on ? t.accent : blocked ? t.blocked + "66" : working ? t.working : current ? t.accent + "99" : t.border)
-        // Working: a dashed yellow outline, a dot on the icon and the time in a yellow pill, without animation.
+        // Working: a dashed yellow outline and the time in a yellow pill, without animation.
         .when(working, (el) => el.border_dashed())
         // Waiting on another person or QA: only the texts go grey (`waiting` below), so it doesn't draw the eye;
         // icons, pills and buttons keep their colours to stay readable.
@@ -1043,7 +1043,7 @@ export default class Board extends View {
             .items_start()
             .child(
               v_flex().flex_none().w(16).gap(6).items_center()
-                .when(Boolean(pic), (el) => el.child(working ? withDot(t, pic, t.raised) : pic))
+                .when(Boolean(pic), (el) => el.child(pic))
                 // The glyph slot only with a glyph, so a card with nothing more to show stays low.
                 .when(Boolean(g), (el) => el.child(div().flex_none().w(16).h(16).flex().items_center().justify_center().child(g))),
             )

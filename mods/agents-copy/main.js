@@ -9,7 +9,7 @@ import { pill } from "./pill.js";
 import { gh } from "./pr-badges.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
-import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, withDot, workingTime } from "./card.js";
+import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus, workingTime } from "./card.js";
 import { WAIT, liveWaiting, markWaiting, toggleWaiting, waitOf } from "./waiting.js";
 import { REVIEW_ICON, RECHECK, askAgain, jiraProjects, kickPrs, namedKey, newPrState, prRules, prStateColor, prText, prTip } from "./prs.js";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, exec, notify, playSound, settings } from "herdr";
@@ -480,13 +480,13 @@ export default class Agents extends View {
       .bg(blocked ? t.blocked + "14" : focused ? t.selected : t.background + "00")
       .cursor_pointer()
       .hover((s) => s.bg(blocked ? t.blocked + "22" : t.hover))
-      // Working: a dashed yellow outline, a dot on the icon and the time in a yellow pill, without animation.
+      // Working: a dashed yellow outline and the time in a yellow pill, without animation.
       .when(Boolean(working), (el) => el.border_dashed())
       .child(h_flex()
         .gap(o.small ? 6 : 7)
         .items_start()
         .child(v_flex().flex_none().w(sz.col).gap(sz.colGap).items_center()
-          .when(Boolean(o.pic), (el) => el.child(div().h(sz.row).flex().items_center().child(working ? withDot(t, o.pic, focused ? t.selected : t.chrome) : o.pic)))
+          .when(Boolean(o.pic), (el) => el.child(div().h(sz.row).flex().items_center().child(o.pic)))
           // The glyph slot only with a glyph: a card with nothing more to show stays one line high.
           .when(Boolean(o.glyph), (el) => el.child(div().flex_none().w(16).h(16).flex().items_center().justify_center().child(o.glyph))))
         .child(v_flex().flex_1().min_w(0).gap(sz.gap)
