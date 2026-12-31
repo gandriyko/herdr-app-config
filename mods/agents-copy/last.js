@@ -8,6 +8,32 @@ const BORDER = /^\s*[─━]{10,}\s*$/;
 const MARK = /^[⏺●] ?/;
 const PROMPT = /^[❯>] (?=\S)/;
 const MAX_LINES = 12;
+const DRAWN = /[\u2500-\u259f]+/g; // box drawing and block characters: rules, table frames, tree branches, quote bars
+const ROW = /^\s*[│┃║].*[│┃║]\s*$/;
+
+// The lines without drawn decoration, trimmed: rules and frames go, a table row becomes one "a · b · c" line (a cell
+// wrapped over several screen lines is joined again), other lines only lose the drawn characters.
+function undecorate(lines) {
+  const out = [];
+  let row = null; // the cells of the table row being read, by column
+  const flush = () => {
+    const s = row?.filter(Boolean).join(" · ");
+    if (s) out.push(s);
+    row = null;
+  };
+  for (const l of lines) {
+    if (ROW.test(l)) {
+      const cells = l.trim().slice(1, -1).split(/[│┃║]/).map((c) => c.trim());
+      row = row ? cells.map((c, i) => [row[i], c].filter(Boolean).join(" ")) : cells;
+      continue;
+    }
+    flush();
+    const s = l.replace(DRAWN, " ").trim();
+    if (s || !l.trim()) out.push(s); // a line of drawing only leaves no blank line behind
+  }
+  flush();
+  return out;
+}
 
 // { who: "you" | "agent", text } or null.
 export function lastMessage(text) {
@@ -27,15 +53,16 @@ export function lastMessage(text) {
   let out = [lines[start].replace(who === "you" ? PROMPT : MARK, "")];
   for (let i = start + 1; i < end; i++) {
     const l = lines[i];
-    if (MARK.test(l) || PROMPT.test(l) || isSpinner(l) || BORDER.test(l)) break;
+    if (MARK.test(l) || PROMPT.test(l) || isSpinner(l) || (BORDER.test(l) && /^\S/.test(l))) break; // an indented rule is the reply's own
     if (who === "you" && !l.trim()) break; // a prompt ends at its first blank line
     out.push(l);
   }
-  out = out.map((l) => l.trim());
+  // Blank runs collapse before the cut, so the 12 lines are text.
+  out = undecorate(out).filter((l, i, all) => l || all[i - 1]);
   while (out.length && !out[out.length - 1]) out.pop();
   const cut = out.length > MAX_LINES;
   out = out.slice(0, MAX_LINES);
   if (cut) out.push("…");
-  const s = out.join("\n").replace(/\n{3,}/g, "\n\n");
+  const s = out.join("\n");
   return s ? { who, text: s } : null;
 }
