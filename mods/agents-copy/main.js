@@ -9,6 +9,7 @@ const GLOW = PathBuilder.fill().move_to(2, "0%").line_to("55%", "0%").line_to("5
 import { v_flex, h_flex, Input, HoverCard, InputState, ScrollHandle } from "gpui-base";
 import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
+import { gh } from "./pr-badges.js";
 import { lastMessage } from "./last.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
@@ -800,7 +801,7 @@ export default class Agents extends View {
       const cwd = placeOf.get(a.address)?.cwd;
       // The colour is the state (prStateColor: red, yellow, blue, green, grey); the tooltip says why (prTip).
       return chip(`pr-${a.address}`, prStateColor(t, pr.s), prTip(pr),
-        () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
+        () => gh(["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(prText(pr))
         .when(pr.c === "fail", (el) => el.child(svg("mods/agents-copy/x.svg").size(10).flex_none())) // CI pending: the yellow colour says it, no icon
         // Who reviews (REVIEW_ICON): approved ✓, a request waiting, nobody asked.

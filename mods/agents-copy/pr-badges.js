@@ -34,7 +34,7 @@ export const reviewed = (state) => state === "done" || state === "clean";
 // checks), plus `cpAsked` (Copilot's review is requested: it is reviewing), `needMe` (my review is requested) and
 // `opinions` (each person's latest approval or change request; `reviews` leaves out a reviewer asked again) and
 // `cpUrls` (unresolved Copilot threads as their first comments' URLs), `humanOpen` (unresolved threads people started). Returns { viewer, prs }; throws on failure,
-// with `setup` set when gh is missing or not logged in.
+// with `setup` set when gh is missing.
 // gh keeps one entry per request whatever the TTL (the TTL is only the age it accepts), so a mod that has nothing to
 // show yet asks with STALE first (any answer from the last day, ~0.2 s, no network when there is one), shows it,
 // then asks again with the default CACHE, which fetches when the entry is older and so refreshes it for every mod.
@@ -58,14 +58,23 @@ commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}`;
 const threadsQuery = (numbers) => `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${numbers.map((n) =>
   `p${n}:pullRequest(number:${n}){reviewThreads(first:30){nodes{isResolved comments(first:1){nodes{author{login} url}}}}}`).join(" ")}}}`;
 
+// Runs gh, never without a token: when gh can't read its token from the keychain it stays silent and asks GitHub
+// anonymously, which answers "API rate limit exceeded for <IP>". So the token is read first (again after 2 s if there
+// is none) and handed to gh in GH_TOKEN, never as an argument; without one nothing is sent. Every gh call goes through here.
+// Resolves like exec; code 127: gh is not installed, 4: no token (stderr says what to do).
+const GH = `command -v gh >/dev/null || { echo "GitHub CLI (gh) is not installed · install it (brew install gh), then run gh auth login" >&2; exit 127; }
+t=$(gh auth token --hostname github.com 2>/dev/null)
+[ -n "$t" ] || { sleep 2; t=$(gh auth token --hostname github.com 2>/dev/null); }
+[ -n "$t" ] || { echo "gh gave no GitHub token, nothing was sent · press Refresh; if it stays, run gh auth login" >&2; exit 4; }
+export GH_TOKEN="$t"
+exec gh "$@"`;
+export const gh = (args, options) => exec("sh", ["-c", GH, "gh", ...args], options);
+
 async function gql(query, owner, name, cwd, on, ttl) {
-  const setup = (message) => Object.assign(new Error(message), { setup: true });
-  const r = await exec("gh", ["api", "graphql", "--cache", ttl, "-F", `owner=${owner}`, "-F", `name=${name}`, "-f", `query=${query}`], { cwd, on, timeout: 60000 })
-    .catch(() => { throw setup("GitHub CLI (gh) is not installed · install it (brew install gh), then run gh auth login"); });
+  const r = await gh(["api", "graphql", "--cache", ttl, "-F", `owner=${owner}`, "-F", `name=${name}`, "-f", `query=${query}`], { cwd, on, timeout: 60000 });
   if (r.code !== 0) {
     const text = (r.stderr || r.stdout).trim();
-    if (/gh auth login|not logged in/i.test(text)) throw setup("GitHub CLI is not logged in · run gh auth login");
-    throw new Error(text.split("\n").pop() || "gh failed");
+    throw Object.assign(new Error(text.split("\n").pop() || "gh failed"), { setup: r.code === 127 }); // no token (4) can pass by itself: panels keep their last answer
   }
   return JSON.parse(r.stdout).data;
 }

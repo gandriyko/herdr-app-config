@@ -21,7 +21,7 @@ GitHub. Pictures that need a GitHub login (private attachments) show as their al
 
 ## Files
 - main.js: panel view, gh calls, PR detail and create dialogs.
-- pr-badges.js: CI, approval and Copilot badges, the cached open-PRs GraphQL call (`openPrs`) and the overview parser, shared with jira (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`).
+- pr-badges.js: CI, approval and Copilot badges, the cached open-PRs GraphQL call (`openPrs`) and the overview parser, shared with jira (copy of `lib/pr-badges.js`; edit it there and run `scripts/sync-lib`). Every gh call goes through its `gh()`: it reads the token first (`gh auth token`, again after 2 s) and sends nothing without one.
 - ai.js: AI model settings and runner shared across mods (copy of `lib/ai.js`; edit it there and run `scripts/sync-lib`): claude/codex CLIs or a local server.
 - markdown.js, md-*.svg: GitHub-like rendered Markdown and its icons (copies of `lib/`; edit them there and run `scripts/sync-lib`).
 - highlight.js: syntax colours of code blocks (copy of `lib/highlight.js`).

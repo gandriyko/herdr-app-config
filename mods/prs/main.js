@@ -4,7 +4,7 @@ import { v_flex, h_flex, Scrollbar, TextView, Input, Textarea, InputState, Texta
 import * as fs from "fs/promises";
 import { spaces, panes, focused, exec, readTextFile, theme, notify, props, openOverlay, closeOverlay, shared, setShared, layout, appHome, window } from "herdr";
 import { ensureModels, modelFor, settingsFor, projectKey, projectName, languageLine, runModel, describe } from "./ai.js";
-import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, statusPills, approval, reviewState, copilotOverview, repoOfUrl } from "./pr-badges.js";
+import { ci, isCopilot, copilot, reviewed, openPrs, STALE, FORCE, copilotBadge, statusPills, approval, reviewState, copilotOverview, repoOfUrl, gh } from "./pr-badges.js";
 import { Markdown, pasteToAgent } from "./markdown.js";
 import { pill } from "./pill.js";
 
@@ -293,9 +293,8 @@ export default class Prs extends View {
     cx.spawn(async (cx) => {
       try {
         const [x, th] = await Promise.all([
-          exec("gh", ["pr", "view", String(pr.number), "--json", "title,body,author,url,headRefName,baseRefName,createdAt,comments,reviews,statusCheckRollup,labels,mergeable,isDraft,reviewDecision,reviewRequests"], { cwd: r.cwd, on: r.on })
-            .catch(() => { throw new Error("GitHub CLI (gh) is not installed"); }),
-          owner ? exec("gh", ["api", "graphql", "-f", `query=${THREADS}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `n=${pr.number}`], { cwd: r.cwd, on: r.on, timeout: 60000 }).catch(() => null) : null]);
+          gh(["pr", "view", String(pr.number), "--json", "title,body,author,url,headRefName,baseRefName,createdAt,comments,reviews,statusCheckRollup,labels,mergeable,isDraft,reviewDecision,reviewRequests"], { cwd: r.cwd, on: r.on }),
+          owner ? gh(["api", "graphql", "-f", `query=${THREADS}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `n=${pr.number}`], { cwd: r.cwd, on: r.on, timeout: 60000 }).catch(() => null) : null]);
         if (x.code !== 0) throw new Error((x.stderr || x.stdout).trim().split("\n").pop() || "gh failed");
         const v = JSON.parse(x.stdout);
         // Line comments: only the threads nobody resolved yet are shown (a failed call just shows none).
@@ -316,7 +315,7 @@ export default class Prs extends View {
           ...(v.reviews ?? []).filter((rv) => (rv.body || rv.state !== "COMMENTED") && !(cp && rv.state === "COMMENTED" && isCopilot(rv.author))).map((rv) => ({ author: rv.author?.login, at: rv.submittedAt, body: rv.body, extra: rv.state.toLowerCase().replace("_", " ") }))]
           .sort((p, q) => String(p.at).localeCompare(String(q.at))).map((c, i) => ({ ...c, id: i }));
         // My login barely changes: gh's disk cache answers it for a day.
-        const me = await exec("gh", ["api", "user", "--cache", "24h", "--jq", ".login"], { cwd: r.cwd, on: r.on }).then((m) => m.code === 0 ? m.stdout.trim() : null).catch(() => null);
+        const me = await gh(["api", "user", "--cache", "24h", "--jq", ".login"], { cwd: r.cwd, on: r.on }).then((m) => m.code === 0 ? m.stdout.trim() : null).catch(() => null);
         const by = approvedBy(v.reviews);
         // The list row's badges, worked out from this answer, so they are there whichever mod opened the popup.
         const checks = v.statusCheckRollup ?? [], asked = v.reviewRequests ?? [], checkName = (c) => c.name ?? c.context ?? "";
@@ -345,7 +344,7 @@ export default class Prs extends View {
     this.approving = true; this.approveError = null; cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const x = await exec("gh", ["pr", "review", String(pr.number), "--approve"], { cwd: r.cwd, on: r.on });
+        const x = await gh(["pr", "review", String(pr.number), "--approve"], { cwd: r.cwd, on: r.on });
         if (x.code !== 0) throw new Error((x.stderr || x.stdout).trim().split("\n").pop() || "gh failed");
         setShared("prs.changed", { ts: Date.now() }); // the panel's list re-asks
         this.loadDetail(cx);
@@ -372,7 +371,7 @@ export default class Prs extends View {
         const root = top.stdout.trim(), git = (args) => exec("git", args, { cwd: root, on: c.on });
         // The base is the repository's default branch: GitHub's own answer first, then origin/HEAD, then main.
         const [br, def, sym, up] = await Promise.all([git(["rev-parse", "--abbrev-ref", "HEAD"]),
-          exec("gh", ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], { cwd: root, on: c.on }).catch(() => null),
+          gh(["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], { cwd: root, on: c.on }).catch(() => null),
           git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]), git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])]);
         const branch = br.stdout.trim();
         const base = (def?.code === 0 && def.stdout.trim()) || (sym.code === 0 ? sym.stdout.trim().replace(/^origin\//, "") : "main");
@@ -384,7 +383,7 @@ export default class Prs extends View {
         cr.commits = log.code === 0 ? log.stdout.split("\n").filter(Boolean) : [];
         if (up.code === 0) { const n = await git(["rev-list", "--count", "@{u}..HEAD"]); cr.ahead = Number(n.stdout) || 0; cr.pushed = cr.ahead === 0; }
         else cr.ahead = cr.commits.length;
-        const ex = await exec("gh", ["pr", "view", "--json", "url,number,state"], { cwd: root, on: c.on }).catch(() => null);
+        const ex = await gh(["pr", "view", "--json", "url,number,state"], { cwd: root, on: c.on }).catch(() => null);
         if (ex?.code === 0) { const pr = JSON.parse(ex.stdout); if (pr.state === "OPEN") cr.existing = pr; } // a closed or merged one doesn't block a new one
         this.crTitle.set_value(branch); // the branch name as it is; the AI can write a real title
         this.crBase.set_value(base);
@@ -434,7 +433,7 @@ export default class Prs extends View {
           if (push.code !== 0) throw new Error(`push failed: ${(push.stderr || push.stdout).trim().split("\n").slice(-3).join(" ")}`);
         }
         const args = ["pr", "create", "--base", base, "--head", cr.branch, "--title", title, "--body", body, ...(cr.draft ? ["--draft"] : [])];
-        const r = await exec("gh", args, { cwd: cr.root, on: cr.on, timeout: 120000 });
+        const r = await gh(args, { cwd: cr.root, on: cr.on, timeout: 120000 });
         if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").slice(-3).join(" "));
         const url = r.stdout.trim().split("\n").pop();
         notify({ title: "Pull request created", body: url, level: "info" });

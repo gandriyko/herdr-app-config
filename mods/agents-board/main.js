@@ -10,6 +10,7 @@ import { v_flex, h_flex, Input, InputState, ScrollHandle, TextView } from "gpui-
 import { agents, terminals, panes, focused, spaces, run, theme, settings, shared, setShared, closeOverlay, props, exec, hc } from "herdr";
 import { AskingTracker } from "./asking.js";
 import { pill } from "./pill.js";
+import { gh } from "./pr-badges.js";
 import { dropKey, headline, reportText } from "./headline.js";
 import { isSelectMenu, parseOptions, parseQuestion, parseSuggestion, sameOptions, tailLines } from "./reply.js";
 import { PR_FILTERS, SAND, duration, glyph, icon, jiraStatus, jiraSummary, keepAndFocus, shareJiraKeys, statusColor, termStatus } from "./card.js";
@@ -803,7 +804,7 @@ export default class Board extends View {
       const cwd = placeOf.get(r.a.address)?.cwd;
       // The colour is the state (prStateColor: red, yellow, blue, green, grey); the tooltip says why (prTip).
       return linkPill(`pr-${r.a.address}`, prStateColor(t, pr.s), prTip(pr),
-        () => exec("gh", ["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
+        () => gh(["pr", "view", String(pr.n), "--web"], { cwd, timeout: 10000 }).catch(() => {}))
         .child(prText(pr))
         .when(pr.c === "fail", (el) => el.child(svg(ICONS + "x.svg").size(10).flex_none())) // CI pending: the yellow colour says it, no icon
         // Who reviews (REVIEW_ICON): approved ✓, a request waiting, nobody asked.
